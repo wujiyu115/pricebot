@@ -6,7 +6,7 @@ PriceBot：国内金价（上金所 AU9999 / 黄金T+D）监控推送系统。�
 
 ## 验证层级（真实环境，禁止只跑类型检查就宣布完成）
 
-1. **模块级**：`python3 -m pytest tests/ -q`（82 用例：规则求值/防抖状态机是纯函数、fake 网络层见 `tests/helpers.py`——FakeSource/FakeNotifier 注册表注入，不打真网）
+1. **模块级**：`python3 -m pytest tests/ -q`（280 用例：规则求值/防抖状态机是纯函数、fake 网络层见 `tests/helpers.py`——FakeSource/FakeNotifier 注册表注入，不打真网）
 2. **API 级**：`python3 main.py --port 6106` 起服务，curl 走真实 HTTP；错误路径也要测（不存在的 id → 404、未知 source → 422、settings 版本冲突 → 409）
 3. **UI 级（前端改动必做）**：Playwright headless Chromium 走真实交互。chromium 可执行文件用 `~/.cache/ms-playwright/chromium-1234/chrome-linux64/chrome`（`launch(executable_path=...)`，包内要求的 headless_shell 版本不在缓存里）。参考脚本模式：`/tmp/pricebot_ui_test.py`（已跑通全链路：仪表盘渲染真实金价 → 规则对话框创建 → 触发告警 → 删除联动，原生 confirm 用 `page.on("dialog", ...)`）
 
@@ -21,9 +21,28 @@ PriceBot：国内金价（上金所 AU9999 / 黄金T+D）监控推送系统。�
 - Binance 公共镜像 `data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT`：JSON 接口（非 GBK 串）；`api.binance.com` 主站及 OKX/CoinGecko 在本网络实测不可达（2026-10），镜像可达；Gate 备选 `api.gateio.ws/api/v4/spot/tickers`；CryptoCompare 已需 API key
 - 新浪国内期货 主力连续（`SC0`/`RB0`/`CU0` 等，品种+0）：**必须 `nf_` 前缀请求**（`list=nf_SC0`），不带前缀的 28 字段旧格式返回的是 2024 年静态历史数据（已踩坑）；月份合约（SC2501）此接口不支持；nf_ 布局见 `app/core/sources/sina_futures.py` 顶部注释（f8=最新价、f10=昨结=涨跌幅基准、f6/f7=买一/卖一、f13=持仓、f14=成交量）；单位按品种映射（SC=元/桶、AU=元/克、AG=元/千克、其余缺省元/吨），target.extra["unit"] 可覆盖
 - 上金所官网 `POST https://www.sge.com.cn/graph/Dailyhq`，form `instid=Au99.99`（注意 URL 编码：`Au(T+D)` 必须编码成 `Au%28T%2BD%29`，query string 里 `+` 会变空格）
+- Pockyt Shop 礼品卡库存（pockyt 源，2026-12 实测）：PC 站是 Vue SPA（首页 3.4KB 空壳），数据走
+  `GET https://shop.pockyt.io/v1/gc/h/8ILXWsvC/products?brand=<品牌>`——商户号 `8ILXWsvC` 硬编码在
+  `/static/index-*.js`（变量 `YsA`），**免登录/免签名/无 Cookie**；品牌参数服务端过滤，`size/page` 实测无效
+  （一次返回该品牌全部商品）。库存看 `sub_status`（逗号分隔标签）：含 `out_of_stock` 即无货，在售只含
+  `unionpay_disabled`/`wechat_pay_disabled`。**接口只给面额区间不给价格**（`mini_amount`/`max_amount`）。
+  品牌名要写全（`Amazon US` 能搜到，`Amazon Gift Card` 返回 `ret_code=FAILED, ret_msg="no records"`）；
+  `/brands` 接口返回空列表，取品牌名只能从全量 `products` 响应里 `brand` 字段收集。
+- SEAGM 礼品卡库存（seagm 源，2026-12 实测）：服务端渲染 HTML（单页 ~200KB，curl 直取，无 Cloudflare 挑战），
+  每个面额一个 `<div class="SKU_type" data-sku="<id>">` 块；**售罄**面额块内有
+  `<div class="Mark"><span class="stockout">售罄</span></div>`（同时 `<input disabled>` + `SKU_notification`
+  订阅框），在售面额无此标记 → **标记消失即补货**。价格在 `<div class="price">` 里，折扣时两段
+  `<b class="price_origional">` + `<b class="price_discount">`（取后者为实际售价）；价格带千分位（`¥ 1,061.05`）。
 - SGE 交易时段参考 `app/core/monitor/trading_hours.py`（夜盘跨零点归属前一晚）；A股时段 `cn_stock`：9:15 集合竞价起 - 11:30 / 13:00-15:00；港股时段 `hk_stock`：9:30-12:00 / 13:00-16:00；美股时段 `us_stock`：北京时间 21:30-次日05:00（夏/冬令时并集，凌晨归属前一夜、周二~周六算交易）；期货时段 `cn_futures`：日盘 9:00-11:30/13:30-15:00 + 夜盘 21:00-02:30（品种并集，周五晚有夜盘→周六凌晨算交易，周日晚无夜盘→周一凌晨不算）
 
 ## 项目特有陷阱
+
+- **非价格（库存类）监控**：Quote 体系是价格导向的，库存类标的约定用 **`last` = 有货面额数**
+  （0 = 全部售罄）+ `unit=""` + `extra.kind="stock"`（另带 `in_stock`/`stock_count`/`sku_total`/`summary`/
+  `items`/`sold_out`/`url`）。规则侧用 `stock_in` / `stock_out`（`STOCK_RULE_TYPES`），语义是
+  **边沿触发**：同一轮「成立」期间只推一次（靠 `RuleState.episode_fired`），**不能用「上一轮也成立」判断**
+  ——`confirm_count > 1` 时会卡在 pending 永不触发（已踩过）。价格规则不受影响，仍按 cooldown 复发。
+  新增库存类 UI 展示（仪表盘/简报/告警文案）必须判 `quote.extra["kind"] == "stock"`，否则会把面额数量当价格印成 `0.00`。
 
 - **轮询节奏漂移（2026-10 生产实测+修复）**：`_tick` 里 `now - last_poll >= interval` 是临界比较。若在 gather 内按各 fetch 启动先后**逐个**打 `last_poll`，快源与慢 0.x 秒的源在同一轮拿到的毫秒差，会让快源每轮恰好踩线通过、慢源差几十毫秒被挤掉一轮——**稳定漂移成 2 倍轮询间隔**（30s 配置下黄金 30s、期货/币 60s，采样数据：gold :15/:45 vs 慢源 :16 每分钟一次）。修复：`_tick` 用 tick 起点的**同一时间戳统一打点**全部 due 标的，`_poll_target` 不再打点（手动刷新 `refresh_now` 自己打）。回归测试见 `tests/test_engine.py::TestUnifiedTickStamps`（不变量：同一 tick 的 last_poll 集合去重后长度为 1）
 

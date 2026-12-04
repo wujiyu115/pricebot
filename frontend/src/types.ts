@@ -49,6 +49,9 @@ export type RuleType =
     | "pct_move_down"
     | "price_move_up"
     | "price_move_down"
+    // 库存类（非价格标的）：状态翻转触发，无阈值/窗口
+    | "stock_in"
+    | "stock_out"
 
 export interface Rule {
     id: string

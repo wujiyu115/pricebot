@@ -45,6 +45,14 @@ function QuoteCard({
     const pct =
         quote?.prev_close && quote.last ? ((quote.last - quote.prev_close) / quote.prev_close) * 100 : null
     const ex = (quote?.extra ?? {}) as Record<string, unknown>
+    // 库存类标的（礼品卡补货监控）：last 是「有货面额数」而不是价格
+    const isStock = ex.kind === "stock"
+    const inStock = ex.in_stock === true
+    const stockCount = typeof ex.stock_count === "number" ? ex.stock_count : (last ?? 0)
+    const skuTotal = typeof ex.sku_total === "number" ? ex.sku_total : null
+    const stockItems = Array.isArray(ex.items)
+        ? (ex.items as Array<Record<string, unknown>>).filter((i) => typeof i === "object" && i !== null)
+        : []
     const histLow = typeof ex.hist_low === "number" ? ex.hist_low : null
     const status = typeof ex.status === "string" && ex.status ? ex.status : ""
     const mall = typeof ex.mall === "string" && ex.mall ? ex.mall : ""
@@ -56,7 +64,7 @@ function QuoteCard({
                 <CardTitle className="flex items-center justify-between gap-2 text-base">
                     <span className="truncate">{name}</span>
                     <div className="flex shrink-0 items-center gap-2">
-                        <Sparkline targetId={targetId} />
+                        {!isStock && <Sparkline targetId={targetId} />}
                         <Badge
                             variant="outline"
                             title={symbol}
@@ -70,6 +78,40 @@ function QuoteCard({
             <CardContent>
                 {last == null ? (
                     <Skeleton className="h-10 w-32" />
+                ) : isStock ? (
+                    <div>
+                        <div className="flex items-baseline gap-2">
+                            <span
+                                className={cn(
+                                    "text-3xl font-semibold",
+                                    inStock ? "text-green-600" : "text-muted-foreground",
+                                )}
+                            >
+                                {inStock ? "有货" : "售罄"}
+                            </span>
+                            <span className="text-sm text-muted-foreground tabular-nums">
+                                {stockCount}/{skuTotal ?? "?"} 个面额
+                            </span>
+                        </div>
+                        {inStock && stockItems.length > 0 && (
+                            <div className="mt-2 space-y-0.5 text-xs">
+                                {stockItems.slice(0, 6).map((item, idx) => (
+                                    <div
+                                        key={idx}
+                                        className="flex items-center justify-between gap-2 text-muted-foreground"
+                                    >
+                                        <span className="truncate">{String(item.name ?? "")}</span>
+                                        {typeof item.price === "number" && (
+                                            <span className="shrink-0 tabular-nums">¥{item.price.toFixed(2)}</span>
+                                        )}
+                                    </div>
+                                ))}
+                                {stockItems.length > 6 && (
+                                    <div className="text-muted-foreground">… 等 {stockItems.length} 个面额</div>
+                                )}
+                            </div>
+                        )}
+                    </div>
                 ) : (
                     <div>
                         <div className="flex items-baseline gap-2">

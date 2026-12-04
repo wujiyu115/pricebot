@@ -6,6 +6,8 @@
 
 - **实时行情**：新浪财经行情源（上金所现货/延期，含买卖盘），上金所官网日K源（历史走势/收盘监控）
 - **规则告警**：上/下穿阈值、窗口涨跌幅%、窗口涨跌额；连续确认防抖 + 冷却时间
+- **非价格监控（库存类）**：礼品卡「补货 / 售罄」边沿触发通知（`stock_in` / `stock_out` 规则），
+  标的值为**有货面额数**（0 = 全部售罄），状态翻转才推一次
 - **推送渠道**：Bark（iOS，优先）/ **Ntfy（开源 APP 弹窗，Android 首选）** / Telegram / 飞书 / **钉钉 / 企业微信机器人（备选）** / 通用 Webhook、Telegram、飞书、钉钉、通用 Webhook，支持渠道级测试推送
 - **数据源可动态扩展**：
   - 适配器注册表（`app/core/sources/`），新增数据源 = 新模块 + `@register`
@@ -43,6 +45,8 @@ docker run -d --name pricebot -p 6106:6106 \
 | 电商商品售价 | generic_http | 任意服务端渲染价格的商品页/价格 API（URL + JSONPath/正则） |
 | 电商商品历史价（慢慢买） | manmanbuy | 商品链接（如 `https://item.jd.com/100012043978.html`）或慢慢买商品 id |
 | 什么值得买好价 | smzdm | 商品关键词（如 `action6`） |
+| 礼品卡库存（Pockyt Shop） | pockyt | 礼品卡品牌名（如 `Apple Gift Card` / `Amazon US`） |
+| 礼品卡库存（SEAGM） | seagm | 商品页链接或 slug（如 `apple-gift-card-us`） |
 
 加密货币走 Binance 官方只读公共镜像（data-api.binance.vision），7x24 交易、涨跌幅按 24h 开盘基准。
 
@@ -82,6 +86,31 @@ docker run -d --name pricebot -p 6106:6106 \
 - `extra.price_field`：`price`（默认，标价 `spmoney`）| `final`（到手价，含满减/券）
 - `extra.window_days`：`low`/`high` 的统计窗口天数，默认 90，`0` = 全历史
 - 逆向细节（免签通道为何可用、哪些主机已下线）见 `scripts/manmanbuy_reverse_notes.md`
+- 逆向细节（免签通道为何可用、哪些主机已下线）见 `scripts/manmanbuy_reverse_notes.md`
+
+**礼品卡补货监控**（pockyt / seagm 源，**非价格监控**——关注「有没有货」）：
+
+```json
+{
+  "name": "Pockyt 苹果礼品卡",
+  "source": "pockyt",
+  "symbol": "Apple Gift Card",
+  "interval_seconds": 300,
+  "extra": {}
+}
+```
+
+- 两个源都返回**有货面额数**（`last`，0 = 全部售罄）与 `extra.in_stock` / `stock_count` / `sku_total` /
+  `summary` / `items`（有货面额 + 售价）/ `sold_out` / `url`
+- 配对规则类型：`stock_in`（补货通知，无货→有货）+ `stock_out`（售罄通知，有货→无货），
+  **边沿触发**：状态持续期间不重复推送（价格规则才是按冷却周期复发）；无需阈值
+- pockyt：`symbol` 填品牌名（店铺页 `shop.pockyt.io/goods/<品牌>/all`），可选 `extra.product_name` /
+  `region` / `merchant`；接口 `GET shop.pockyt.io/v1/gc/h/{merchant}/products?brand=...`（免登录免签名），
+  库存看 `sub_status` 是否含 `out_of_stock`
+- seagm：`symbol` 填商品页链接或 slug（页面 `seagm.com/zh-cn/<slug>`），可选 `extra.lang`；
+  服务端渲染 HTML，售罄面额带 `<div class="Mark"><span class="stockout">` 标记，**标记消失 = 补货**
+- 轮询建议 ≥ 120s（SEAGM 单页 ~200KB）；礼品卡页面无频率限制实测，但仍别打太密
+
 A股代码规则：`sh`/`sz`/`bj` + 6 位数字；指数 `sh000xxx`/`sz399xxx`（单位:点）。涨跌幅按昨收自动计算。
 期货代码规则：品种 + 0（主力连续），如 `SC0`/`RB0`/`CU0`/`HC0`/`J0`/`M0`/`TA0`/`AU0`/`AG0`；涨跌幅按昨结算计算；单位按品种映射（原油=元/桶、金=元/克、银=元/千克、其余=元/吨，可用标的 extra.unit 覆盖）。
 
@@ -91,7 +120,7 @@ A股代码规则：`sh`/`sz`/`bj` + 6 位数字；指数 `sh000xxx`/`sz399xxx`�
 app/
 ├── core/
 │   ├── config/     # 两层配置（layering 纯函数 + ConfigManager）
-│   ├── sources/    # 数据源适配器注册表（sina / sina_stock / sina_futures / sge_daily / binance / smzdm / manmanbuy / generic_http）
+│   ├── sources/    # 数据源适配器注册表（sina / sina_stock / sina_futures / sge_daily / binance / smzdm / manmanbuy / pockyt / seagm / generic_http）
 │   ├── monitor/    # 引擎、规则求值、SQLite 存储、交易时段、后台 loop
 │   └── notify/     # 推送渠道适配器（bark / telegram / feishu / dingtalk / webhook）
 ├── server/         # FastAPI 路由 + SPA 挂载

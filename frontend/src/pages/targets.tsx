@@ -56,7 +56,19 @@ function TargetDialog({
     const [mmbPriceField, setMmbPriceField] = useState<"price" | "final">("price")
     const [mmbWindowDays, setMmbWindowDays] = useState("90")
     const [verifyResult, setVerifyResult] = useState<
-        { ok: true; quote: { name: string; last: number; prev_close: number | null; unit: string; time: string } } | { ok: false; error: string } | null
+        | {
+              ok: true
+              quote: {
+                  name: string
+                  last: number
+                  prev_close: number | null
+                  unit: string
+                  time: string
+                  extra?: Record<string, unknown>
+              }
+          }
+        | { ok: false; error: string }
+        | null
     >(null)
 
     // 打开时回填
@@ -208,21 +220,35 @@ function TargetDialog({
                                 }`}
                             >
                                 {verifyResult.ok ? (
-                                    <>
-                                        ✓ 可用：{verifyResult.quote.name || symbol}
-                                        最新价{" "}
-                                        <span className="font-semibold tabular-nums">
-                                            {verifyResult.quote.last.toFixed(2)}
-                                        </span>
-                                        {verifyResult.quote.unit && (
-                                            <span className="ml-0.5">{verifyResult.quote.unit}</span>
-                                        )}
-                                        {verifyResult.quote.prev_close != null && (
-                                            <span className="ml-1 opacity-80">
-                                                (昨收 {verifyResult.quote.prev_close.toFixed(2)})
+                                    verifyResult.quote.extra?.kind === "stock" ? (
+                                        <>
+                                            ✓ 可用：{verifyResult.quote.name || symbol} ·{" "}
+                                            {verifyResult.quote.extra.in_stock ? (
+                                                <span className="font-semibold text-green-700">
+                                                    有货 {String(verifyResult.quote.extra.stock_count)}/
+                                                    {String(verifyResult.quote.extra.sku_total ?? "?")} 个面额
+                                                </span>
+                                            ) : (
+                                                <span className="font-semibold">全部售罄</span>
+                                            )}
+                                        </>
+                                    ) : (
+                                        <>
+                                            ✓ 可用：{verifyResult.quote.name || symbol}
+                                            最新价{" "}
+                                            <span className="font-semibold tabular-nums">
+                                                {verifyResult.quote.last.toFixed(2)}
                                             </span>
-                                        )}
-                                    </>
+                                            {verifyResult.quote.unit && (
+                                                <span className="ml-0.5">{verifyResult.quote.unit}</span>
+                                            )}
+                                            {verifyResult.quote.prev_close != null && (
+                                                <span className="ml-1 opacity-80">
+                                                    (昨收 {verifyResult.quote.prev_close.toFixed(2)})
+                                                </span>
+                                            )}
+                                        </>
+                                    )
                                 ) : (
                                     <>✗ {verifyResult.error}</>
                                 )}
@@ -339,6 +365,25 @@ function TargetDialog({
                             <p className="text-xs text-muted-foreground">
                                 代码填商品链接（如 item.jd.com/100012043978.html）或慢慢买商品 id。
                                 返回当前价 + 区间最低/最高，历史最低与价位文案随行情展示。
+                            </p>
+                        </div>
+                    )}
+                    {source === "pockyt" && (
+                        <div className="space-y-1.5 rounded-md border p-3">
+                            <p className="text-xs text-muted-foreground">
+                                代码填 Pockyt 店铺的<b>礼品卡品牌名</b>（如 Apple Gift Card），
+                                对应页面 shop.pockyt.io/goods/&lt;品牌&gt;/all。
+                                返回有货面额数（0 = 全部售罄），配合「补货通知 / 售罄通知」规则使用；
+                                可选 extra：product_name（商品名子串）、region（如 US）。
+                            </p>
+                        </div>
+                    )}
+                    {source === "seagm" && (
+                        <div className="space-y-1.5 rounded-md border p-3">
+                            <p className="text-xs text-muted-foreground">
+                                代码填 SEAGM 商品页链接或 slug（如 apple-gift-card-us），
+                                对应页面 seagm.com/zh-cn/&lt;slug&gt;。返回有货面额数（0 = 全部售罄），
+                                配合「补货通知 / 售罄通知」规则使用。
                             </p>
                         </div>
                     )}
@@ -460,14 +505,27 @@ export function TargetsPage() {
                                     <TableCell className="font-mono text-xs">{t.symbol}</TableCell>
                                     <TableCell className="text-right tabular-nums">
                                         {t._status?.quote?.last != null ? (
-                                            <>
-                                                {t._status.quote.last.toFixed(2)}
-                                                {t._status.quote.prev_close != null && (
-                                                    <span className="ml-1 text-xs text-muted-foreground">
-                                                        (昨收 {t._status.quote.prev_close.toFixed(2)})
-                                                    </span>
-                                                )}
-                                            </>
+                                            t._status.quote.extra?.kind === "stock" ? (
+                                                <span className="text-xs">
+                                                    {t._status.quote.extra.in_stock ? (
+                                                        <span className="text-green-600">
+                                                            有货 {t._status.quote.last}/
+                                                            {String(t._status.quote.extra.sku_total ?? "?")}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-muted-foreground">售罄</span>
+                                                    )}
+                                                </span>
+                                            ) : (
+                                                <>
+                                                    {t._status.quote.last.toFixed(2)}
+                                                    {t._status.quote.prev_close != null && (
+                                                        <span className="ml-1 text-xs text-muted-foreground">
+                                                            (昨收 {t._status.quote.prev_close.toFixed(2)})
+                                                        </span>
+                                                    )}
+                                                </>
+                                            )
                                         ) : (
                                             <span className="text-muted-foreground">—</span>
                                         )}

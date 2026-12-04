@@ -140,3 +140,60 @@ class TestRuleSerialization:
             }
         )
         assert rule.confirm_count == 1
+
+
+class TestStockRules:
+    """库存类规则（stock_in / stock_out）：边沿触发，状态持续期间不重复推送。"""
+
+    def test_stock_in_condition(self):
+        rule = make_rule("stock_in", 0)
+        # last = 有货面额数
+        assert evaluate_condition(rule, 3.0, [], time.time()) is True
+        assert evaluate_condition(rule, 0.0, [], time.time()) is False
+
+    def test_stock_out_condition(self):
+        rule = make_rule("stock_out", 0)
+        assert evaluate_condition(rule, 0.0, [], time.time()) is True
+        assert evaluate_condition(rule, 1.0, [], time.time()) is False
+
+    def test_stock_in_fires_only_on_transition(self):
+        rule = make_rule("stock_in", 0, confirm_count=1, cooldown_minutes=0)
+        state = RuleState()
+        # 无货
+        assert not update_rule_state(rule, state, False, 1.0).fired
+        # 补货：翻转触发
+        assert update_rule_state(rule, state, True, 2.0).fired
+        # 持续有货：不重复触发（即使 cooldown=0）
+        assert not update_rule_state(rule, state, True, 3.0).fired
+        assert not update_rule_state(rule, state, True, 4.0).fired
+        # 再次售罄后补货 → 再触发
+        assert not update_rule_state(rule, state, False, 5.0).fired
+        assert update_rule_state(rule, state, True, 6.0).fired
+
+    def test_stock_first_poll_while_in_stock_fires(self):
+        # 新加规则时标的已经有货（prev=None）：视为翻转，直接通知
+        rule = make_rule("stock_in", 0)
+        state = RuleState()
+        assert update_rule_state(rule, state, True, 1.0).fired
+
+    def test_stock_out_reports_once(self):
+        rule = make_rule("stock_out", 0)
+        state = RuleState()
+        # 条件语义是「当前售罄」：先在货(false) → 售罄(true) 才翻转触发
+        assert not update_rule_state(rule, state, False, 1.0).fired
+        assert update_rule_state(rule, state, True, 2.0).fired
+        assert not update_rule_state(rule, state, True, 3.0).fired
+
+    def test_stock_confirm_count_still_applies(self):
+        rule = make_rule("stock_in", 0, confirm_count=2, cooldown_minutes=60)
+        state = RuleState()
+        d = update_rule_state(rule, state, True, 1.0)
+        assert d.pending and not d.fired
+        assert update_rule_state(rule, state, True, 2.0).fired
+
+    def test_price_rule_still_repeats(self):
+        # 回归保护：边沿语义只作用于库存类规则
+        rule = make_rule("cross_above", 900, confirm_count=1, cooldown_minutes=0)
+        state = RuleState()
+        assert update_rule_state(rule, state, True, 1.0).fired
+        assert update_rule_state(rule, state, True, 1.1).fired

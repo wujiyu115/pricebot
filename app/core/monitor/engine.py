@@ -213,6 +213,28 @@ class MonitorEngine:
                 return link
         return ""
 
+    @staticmethod
+    def _is_stock_quote(quote: Quote | None) -> bool:
+        """库存类标的：源在 extra 里打上 ``kind="stock"``，值为有货面额数。"""
+        return bool(quote and isinstance(quote.extra, dict) and quote.extra.get("kind") == "stock")
+
+    def _brief_row(self, quote: Quote) -> str:
+        """简报里的一行。价格标的带单位/涨跌幅，库存标的显示有货面额数。"""
+        if self._is_stock_quote(quote):
+            extra = quote.extra or {}
+            summary = str(extra.get("summary") or "")
+            state = "有货" if extra.get("in_stock") else "售罄"
+            count = f"{int(quote.last or 0)}/{extra.get('sku_total') or '?'} 个面额"
+            line = f"{state} {count}"
+            return f"{line}（{summary}）" if summary and extra.get("in_stock") else line
+        unit = quote.unit or ""
+        change_str = ""
+        if quote.prev_close:
+            pct = (quote.last - quote.prev_close) / quote.prev_close * 100
+            change_str = f"（较昨收 {pct:+.2f}%）"
+        assert quote.last is not None
+        return f"{quote.last:.2f} {unit}{change_str}".rstrip()
+
     async def _send_aggregated_briefing(
         self, now: float, interval_days: float, cfg: dict[str, Any], manual: bool = False
     ) -> dict:
@@ -227,12 +249,7 @@ class MonitorEngine:
                 continue  # 无报价标的不逐条列出（非交易时段会很吵），尾部汇总一句
             quoted += 1
             name = target.get("name") or quote.name or quote.symbol
-            unit = quote.unit or ""
-            change_str = ""
-            if quote.prev_close:
-                pct = (quote.last - quote.prev_close) / quote.prev_close * 100
-                change_str = f"（较昨收 {pct:+.2f}%）"
-            row = f"{name}：{quote.last:.2f} {unit}{change_str}".rstrip()
+            row = f"{name}：{self._brief_row(quote)}"
             link = self._target_link(target, quote)
             if link:
                 # 每个带链接的标的后附一行可点击链接；最后一个作为整条消息的跳转链接
@@ -399,7 +416,8 @@ class MonitorEngine:
 
         message_text, detail = self._build_message(rule, target, quote, history, now)
         channels = rule.channels or None
-        icon = "🟢" if "up" in rule.type or rule.type == "cross_above" else "🔴"
+        icon = self._alert_icon(rule.type)
+        stock = self._is_stock_quote(quote)
         results = await self._notifier.send(
             Message(
                 title=f"{icon} {message_text}",
@@ -414,12 +432,24 @@ class MonitorEngine:
             rule_id=rule.id,
             target_id=target["id"],
             rule_name=rule.name,
-            price=quote.last,
+            # 库存类规则的 last 是面额计数不是价格，写入 None 避免 UI 误当价格展示
+            price=None if stock else quote.last,
             message=message_text,
             channels=rule.channels or [r.channel for r in results],
             results=[{"channel": r.channel, "ok": r.ok, "detail": r.detail} for r in results],
         )
         logger.info(f"ALERT {target.get('name')} {message_text} -> {len(results)} channel(s)")
+
+    @staticmethod
+    def _alert_icon(rule_type: str) -> str:
+        """告警标题的图标：补货 📦 / 售罄 🚫 / 上涨 🟢 / 下跌 🔴。"""
+        if rule_type == "stock_in":
+            return "📦"
+        if rule_type == "stock_out":
+            return "🚫"
+        if "up" in rule_type or rule_type == "cross_above":
+            return "🟢"
+        return "🔴"
 
     def _rule_status(self, rule: Rule, decision: FireDecision) -> dict[str, Any]:
         return {
@@ -440,6 +470,8 @@ class MonitorEngine:
     ) -> tuple[str, str]:
         assert quote.last is not None
         name = target.get("name") or quote.name or quote.symbol
+        if self._is_stock_quote(quote):
+            return self._build_stock_message(rule, name, quote, now)
         unit = quote.unit or "元/克"
         change_str = ""
         if quote.prev_close:
@@ -464,6 +496,40 @@ class MonitorEngine:
         lines[1] += "）"
         if quote.bid and quote.ask:
             lines.append(f"买一 {quote.bid:.2f} / 卖一 {quote.ask:.2f}")
+        lines.append(f"时间：{datetime.fromtimestamp(now).strftime('%Y-%m-%d %H:%M:%S')}")
+        return title, "\n".join(lines)
+
+    def _build_stock_message(
+        self, rule: Rule, name: str, quote: Quote, now: float
+    ) -> tuple[str, str]:
+        """库存类告警文案：有货/售罄 + 具体面额（带售价）+ 链接。"""
+        extra = quote.extra or {}
+        in_stock = bool(extra.get("in_stock"))
+        total = extra.get("sku_total")
+        count = int(quote.last or 0)
+        total_str = str(total) if total is not None else "?"
+        if in_stock:
+            state = f"有货 {count}/{total_str} 个面额"
+        else:
+            state = f"全部售罄（{total_str} 个面额）"
+        title = f"{state}：{name}"
+        lines = [f"{name}：{state}"]
+        items = extra.get("items") or []
+        if isinstance(items, list) and items:
+            lines.append("有货面额：")
+            for item in items[:10]:
+                if isinstance(item, dict):
+                    label = str(item.get("name") or "")
+                    price = item.get("price")
+                    if isinstance(price, (int, float)):
+                        label += f"  ¥{float(price):.2f}"
+                    lines.append(f"· {label}")
+                else:
+                    lines.append(f"· {item}")
+        lines.append(f"规则：{rule.name}（{rule_type_label(rule.type)}）")
+        url = str(extra.get("url") or "")
+        if url.startswith("http"):
+            lines.append(f"链接：{url}")
         lines.append(f"时间：{datetime.fromtimestamp(now).strftime('%Y-%m-%d %H:%M:%S')}")
         return title, "\n".join(lines)
 

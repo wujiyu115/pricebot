@@ -45,8 +45,11 @@ class RuleIn(BaseModel):
         "pct_move_down",
         "price_move_up",
         "price_move_down",
+        "stock_in",
+        "stock_out",
     ]
-    threshold: float
+    # 库存类规则（stock_in/stock_out）无阈值概念，默认 0 即可
+    threshold: float = 0.0
     window_minutes: int = Field(default=30, ge=1, le=10080)
     confirm_count: int = Field(default=1, ge=1, le=100)
     cooldown_minutes: int = Field(default=60, ge=0, le=10080)

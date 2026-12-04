@@ -722,3 +722,116 @@ class SimpleDatetime:
 
     def now(self):
         return self._fixed
+
+
+class TestStockRules:
+    """库存类标的（礼品卡补货）：last 是有货面额数，告警文案要显示有货/售罄而非价格。"""
+
+    @staticmethod
+    def _stock_quote(in_stock: bool, count: float = 2.0) -> helpers.Quote:
+        return helpers.Quote(
+            symbol="Apple Gift Card",
+            name="苹果礼品卡",
+            last=count,
+            unit="",
+            extra={
+                "kind": "stock",
+                "url": "https://shop.pockyt.io/goods/Apple%20Gift%20Card/all",
+                "in_stock": in_stock,
+                "stock_count": int(count),
+                "sku_total": 3,
+                "summary": "有货：Apple Gift Card_5–500 USD" if in_stock else "全部售罄（3 个面额）",
+                "items": [{"name": "Apple Gift Card_5–500 USD"}] if in_stock else [],
+            },
+        )
+
+    @staticmethod
+    def _add_stock_target(target_store) -> dict:
+        return target_store.add(
+            {
+                "name": "Pockyt 苹果礼品卡",
+                "source": "fake_test",
+                "symbol": "Apple Gift Card",
+                "schedule": "always",
+            }
+        )
+
+    async def test_restock_fires_once_with_stock_message(self, store, empty_target_store, rule_store):
+        target = self._add_stock_target(empty_target_store)
+        rule_store.add(
+            Rule(
+                id="r1",
+                target_id=target["id"],
+                name="补货提醒",
+                type="stock_in",
+                threshold=0.0,
+                channels=["fake_push"],
+            ).as_dict()
+        )
+        engine = build_engine(store, empty_target_store, rule_store)
+
+        # 第一次轮询：无货 -> 不推
+        helpers.FakeSource.quotes = [self._stock_quote(False, 0.0)]
+        await engine.refresh_now(target["id"])
+        assert helpers.PUSHED == []
+
+        # 补货 -> 推一条，标题带 📦，正文列出有货面额与链接
+        helpers.FakeSource.quotes = [self._stock_quote(True, 2.0)]
+        await engine.refresh_now(target["id"])
+        assert len(helpers.PUSHED) == 1
+        message = helpers.PUSHED[0][1]
+        assert "📦" in message.title
+        assert "有货 2/3 个面额" in message.title
+        assert "Apple Gift Card_5–500 USD" in message.body
+        assert "https://shop.pockyt.io/goods/Apple%20Gift%20Card/all" in message.body
+        assert "0.00" not in message.body  # 不能把有货数量当价格展示
+        assert message.url.startswith("https://shop.pockyt.io/")
+
+        # 持续有货：不再重复推送（边沿触发）
+        for _ in range(3):
+            helpers.FakeSource.quotes = [self._stock_quote(True, 3.0)]
+            await engine.refresh_now(target["id"])
+        assert len(helpers.PUSHED) == 1
+
+        alerts = store.list_alerts()
+        assert alerts[0]["rule_name"] == "补货提醒"
+        assert alerts[0]["price"] is None  # 计数不是价格
+
+    async def test_sold_out_rule(self, store, empty_target_store, rule_store):
+        target = self._add_stock_target(empty_target_store)
+        rule_store.add(
+            Rule(
+                id="r1",
+                target_id=target["id"],
+                name="售罄提醒",
+                type="stock_out",
+                threshold=0.0,
+                channels=["fake_push"],
+            ).as_dict()
+        )
+        engine = build_engine(store, empty_target_store, rule_store)
+
+        helpers.FakeSource.quotes = [self._stock_quote(True, 1.0)]
+        await engine.refresh_now(target["id"])
+        assert helpers.PUSHED == []
+
+        helpers.FakeSource.quotes = [self._stock_quote(False, 0.0)]
+        await engine.refresh_now(target["id"])
+        assert len(helpers.PUSHED) == 1
+        assert "🚫" in helpers.PUSHED[0][1].title
+        assert "全部售罄（3 个面额）" in helpers.PUSHED[0][1].title
+
+    async def test_briefing_row_for_stock_target(self, store, empty_target_store, rule_store):
+        target = self._add_stock_target(empty_target_store)
+        cfg = {
+            "interval_seconds": 30,
+            "briefing_notify": {"enabled": True, "interval_days": 1, "channels": ["fake_push"]},
+        }
+        engine = build_engine(store, empty_target_store, rule_store, cfg)
+        helpers.FakeSource.quotes = [self._stock_quote(False, 0.0)]
+        await engine.refresh_now(target["id"])
+
+        assert len(helpers.PUSHED) == 1
+        body = helpers.PUSHED[0][1].body
+        assert "售罄 0/3 个面额" in body
+        assert "0.00" not in body

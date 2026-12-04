@@ -54,6 +54,8 @@ function RuleDialog({
 
     const typeMeta = ruleTypes.find((t) => t.value === type)
     const isWindowRule = type.startsWith("pct_") || type.startsWith("price_")
+    // 库存类规则（补货/售罄）只看状态翻转，没有阈值和窗口
+    const isStockRule = type === "stock_in" || type === "stock_out"
 
     const mutation = useMutation({
         mutationFn: async () => {
@@ -61,7 +63,7 @@ function RuleDialog({
                 target_id: targetId,
                 name,
                 type,
-                threshold: Number(threshold),
+                threshold: isStockRule ? 0 : Number(threshold),
                 window_minutes: Number(windowMinutes),
                 confirm_count: Number(confirmCount),
                 cooldown_minutes: Number(cooldown),
@@ -130,7 +132,9 @@ function RuleDialog({
                         <Input
                             type="number"
                             step="0.01"
-                            value={threshold}
+                            value={isStockRule ? "" : threshold}
+                            disabled={isStockRule}
+                            placeholder={isStockRule ? "无需阈值" : ""}
                             onChange={(e) => setThreshold(e.target.value)}
                         />
                     </div>
@@ -182,7 +186,7 @@ function RuleDialog({
                     </Button>
                     <Button
                         onClick={() => mutation.mutate()}
-                        disabled={mutation.isPending || !name || !threshold}
+                        disabled={mutation.isPending || !name || (!isStockRule && !threshold)}
                     >
                         {mutation.isPending ? "保存中…" : "保存"}
                     </Button>
@@ -267,9 +271,18 @@ export function RulesPage() {
                                         <Badge variant="secondary">{typeLabel(r.type)}</Badge>
                                     </TableCell>
                                     <TableCell className="tabular-nums">
-                                        {r.type.startsWith("pct_") ? `${r.threshold}%` : r.threshold}
-                                        {(r.type.startsWith("pct_") || r.type.startsWith("price_")) && (
-                                            <span className="text-xs text-muted-foreground"> / {r.window_minutes}min</span>
+                                        {r.type === "stock_in" || r.type === "stock_out" ? (
+                                            <span className="text-muted-foreground">—</span>
+                                        ) : (
+                                            <>
+                                                {r.type.startsWith("pct_") ? `${r.threshold}%` : r.threshold}
+                                                {(r.type.startsWith("pct_") || r.type.startsWith("price_")) && (
+                                                    <span className="text-xs text-muted-foreground">
+                                                        {" "}
+                                                        / {r.window_minutes}min
+                                                    </span>
+                                                )}
+                                            </>
                                         )}
                                     </TableCell>
                                     <TableCell className="text-xs text-muted-foreground">
