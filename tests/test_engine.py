@@ -795,6 +795,25 @@ class TestStockRules:
         assert alerts[0]["rule_name"] == "补货提醒"
         assert alerts[0]["price"] is None  # 计数不是价格
 
+    async def test_restart_preserves_briefing_and_stock_episode(self, store, empty_target_store, rule_store):
+        target_id = self._add_stock_target(empty_target_store)["id"]
+        rule_store.add(Rule("r1", target_id, "补货", "stock_in", 0, cooldown_minutes=0).as_dict())
+        config = {"briefing_notify": {"enabled": True, "interval_days": 1}}
+
+        async def poll_after_restart(count):
+            engine = build_engine(store, empty_target_store, rule_store, config)
+            engine._restore_notifications()
+            helpers.FakeSource.quotes = [self._stock_quote(count > 0, count)]
+            await engine.refresh_now(target_id)
+
+        await poll_after_restart(1)
+        assert len(helpers.PUSHED) == 2
+        await poll_after_restart(2)
+        await poll_after_restart(0)
+        assert len(helpers.PUSHED) == 2
+        await poll_after_restart(1)
+        assert len(helpers.PUSHED) == 3 and "有货" in helpers.PUSHED[-1][1].title
+
     async def test_stock_alert_limits_items_to_two_lines(self, store, empty_target_store, rule_store):
         target = self._add_stock_target(empty_target_store)
         rule_store.add(

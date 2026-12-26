@@ -81,6 +81,14 @@ class Store:
                 ).fetchall()
         return [{"ts": r["ts"], "price": r["price"], "bid": r["bid"], "ask": r["ask"]} for r in rows]
 
+    def stock_unchanged_since(self, target_id: str, since: float, in_stock: bool) -> bool:
+        with self._lock:
+            low, high = self._conn.execute(
+                "SELECT MIN(price), MAX(price) FROM ticks WHERE target_id = ? AND ts >= ?",
+                (target_id, since),
+            ).fetchone()
+        return low is not None and (low > 0 if in_stock else high <= 0)
+
     def window_history(self, target_id: str, window_seconds: float, now: float) -> list[tuple[float, float]]:
         """升序 (epoch, price)，窗口起点前后各留一点余量供基准价计算。"""
         since = now - window_seconds - 120.0

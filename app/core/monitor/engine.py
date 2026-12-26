@@ -17,6 +17,7 @@ from ..notify.manager import NotificationManager
 from ..sources import get_source_class
 from ..sources.base import Quote, SourceError
 from .rules import (
+    STOCK_RULE_TYPES,
     FireDecision,
     Rule,
     RuleState,
@@ -72,8 +73,27 @@ class MonitorEngine:
         return float(config.get("source_timeout_seconds") or 10)
 
     # ------------------------------------------------------------------- loop
+    def _restore_notifications(self) -> None:
+        # 只恢复已有成功记录的简报和连续库存状态，避免重启误报补货。
+        stock_rules = {r.id: r for r in self._rules.list_rules() if r.enabled and r.type in STOCK_RULE_TYPES}
+        for alert in self._store.list_alerts():
+            results = alert["results"]
+            if not isinstance(results, list) or not any(isinstance(r, dict) and r.get("ok") for r in results):
+                continue
+            if alert["rule_id"] == "briefing":
+                self._brief_sent_at = max(self._brief_sent_at, alert["ts"])
+            rule = stock_rules.pop(alert["rule_id"], None)
+            if rule and rule.target_id == alert["target_id"] and self._store.stock_unchanged_since(
+                rule.target_id, alert["ts"], rule.type == "stock_in"
+            ):
+                self._rule_states[rule.id].episode_fired = True
+
     async def run_forever(self) -> None:
         logger.info("monitor engine started")
+        try:
+            self._restore_notifications()
+        except Exception:
+            logger.exception("could not restore notification state")
         prune_interval = 6 * 3600
         last_prune = 0.0
         while not self._stopping.is_set():
