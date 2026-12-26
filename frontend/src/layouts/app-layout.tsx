@@ -1,5 +1,6 @@
 import { Bell, ChartLine, Cog, History, ListChecks, Radio, Target, TrendingUp } from "lucide-react"
-import { NavLink, Outlet } from "react-router-dom"
+import { useEffect, useRef } from "react"
+import { NavLink, Outlet, useLocation } from "react-router-dom"
 import { cn } from "@/lib/utils"
 
 const NAV = [
@@ -13,6 +14,12 @@ const NAV = [
 ]
 
 export function AppLayout() {
+    const nav = useRef<HTMLElement>(null)
+    const { pathname } = useLocation()
+    useEffect(() => {
+        nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" })
+    }, [pathname])
+
     return (
         <div className="min-h-screen bg-background">
             <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur">
@@ -24,7 +31,7 @@ export function AppLayout() {
                             价格监控
                         </span>
                     </div>
-                    <nav className="-mx-1 mt-2 flex items-center gap-1 overflow-x-auto pb-0.5 sm:mt-0 sm:overflow-visible">
+                    <nav ref={nav} className="-mx-1 mt-2 flex min-w-0 items-center gap-1 overflow-x-auto pb-0.5 sm:mt-0 lg:overflow-visible">
                         {NAV.map((item) => (
                             <NavLink
                                 key={item.to}
