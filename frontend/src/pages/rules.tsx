@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Plus, Trash2 } from "lucide-react"
+import { Pencil, Plus, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { api } from "@/api/client"
@@ -87,11 +87,11 @@ function RuleDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-lg">
+            <DialogContent className="grid-cols-1 [overflow-wrap:anywhere] sm:max-w-lg">
                 <DialogHeader>
                     <DialogTitle>{editing ? "编辑规则" : "新增告警规则"}</DialogTitle>
                 </DialogHeader>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="space-y-1.5">
                         <Label>监控标的</Label>
                         <Select value={targetId} onValueChange={setTargetId}>
@@ -167,7 +167,7 @@ function RuleDialog({
                         <Label>推送渠道</Label>
                         <div className="flex flex-wrap gap-3">
                             {channels.map((c) => (
-                                <label key={c.name} className="flex items-center gap-1.5 text-sm">
+                                <label key={c.name} className="flex min-h-8 items-center gap-1.5 text-sm">
                                     <input
                                         type="checkbox"
                                         checked={selectedChannels.includes(c.name)}
@@ -180,7 +180,7 @@ function RuleDialog({
                         <p className="text-xs text-muted-foreground">不选 = 推送到所有已启用渠道</p>
                     </div>
                 </div>
-                <DialogFooter>
+                <DialogFooter className="max-sm:grid max-sm:grid-cols-2 max-sm:gap-3">
                     <Button variant="outline" onClick={() => onOpenChange(false)}>
                         取消
                     </Button>
@@ -241,8 +241,7 @@ export function RulesPage() {
 
             <Card>
                 <CardContent className="p-0">
-                    <div className="overflow-x-auto">
-                        <Table>
+                    <Table className="monitor-list">
                         <TableHeader>
                             <TableRow>
                                 <TableHead>规则</TableHead>
@@ -266,15 +265,16 @@ export function RulesPage() {
                             {rules?.map((r) => (
                                 <TableRow key={r.id}>
                                     <TableCell className="font-medium">{r.name}</TableCell>
-                                    <TableCell>{r.target_name}</TableCell>
+                                    <TableCell className="max-lg:col-span-2 max-lg:text-muted-foreground">{r.target_name}</TableCell>
                                     <TableCell>
                                         <Badge variant="secondary">{typeLabel(r.type)}</Badge>
                                     </TableCell>
-                                    <TableCell className="tabular-nums">
+                                    <TableCell className="tabular-nums max-lg:text-right">
                                         {meta?.rule_types.find((t) => t.value === r.type)?.edge ? (
-                                            <span className="text-muted-foreground">—</span>
+                                            <span className="hidden text-muted-foreground lg:inline">—</span>
                                         ) : (
                                             <>
+                                                <span className="text-xs text-muted-foreground lg:hidden">阈值 </span>
                                                 {r.type.startsWith("pct_") ? `${r.threshold}%` : r.threshold}
                                                 {meta?.rule_types.find((t) => t.value === r.type)?.window && (
                                                     <span className="text-xs text-muted-foreground">
@@ -285,7 +285,7 @@ export function RulesPage() {
                                             </>
                                         )}
                                     </TableCell>
-                                    <TableCell className="text-xs text-muted-foreground">
+                                    <TableCell className="text-xs text-muted-foreground max-lg:col-span-2">
                                         确认 {r.confirm_count} 次 / 冷却 {r.cooldown_minutes} 分
                                     </TableCell>
                                     <TableCell>
@@ -301,14 +301,15 @@ export function RulesPage() {
                                             </div>
                                         )}
                                     </TableCell>
-                                    <TableCell className="text-right">
+                                    <TableCell className="monitor-switch text-right">
                                         <Switch
+                                            aria-label={`启用${r.name}`}
                                             checked={r.enabled}
                                             onCheckedChange={(v) => toggleMutation.mutate({ id: r.id, enabled: v })}
                                         />
                                     </TableCell>
-                                    <TableCell className="text-right">
-                                        <div className="flex justify-end gap-1">
+                                    <TableCell className="monitor-actions text-right">
+                                        <div className="flex justify-end gap-2 lg:gap-1">
                                             <Button
                                                 variant="ghost"
                                                 size="icon"
@@ -318,7 +319,7 @@ export function RulesPage() {
                                                     setDialogOpen(true)
                                                 }}
                                             >
-                                                ✎
+                                                <Pencil className="size-4" />
                                             </Button>
                                             <Button
                                                 variant="ghost"
@@ -336,8 +337,7 @@ export function RulesPage() {
                                 </TableRow>
                             ))}
                         </TableBody>
-                        </Table>
-                    </div>
+                    </Table>
                 </CardContent>
             </Card>
 

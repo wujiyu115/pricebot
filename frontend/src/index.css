@@ -94,6 +94,35 @@ body {
         @apply bg-background text-foreground;
     }
 }
+/* 标的和规则在窄屏复用原表格的单元格与操作，按卡片排列。 */
+@media (width < 1024px) {
+    .monitor-list, .monitor-list tbody {
+        display: block;
+    }
+    .monitor-list thead {
+        @apply sr-only;
+    }
+    .monitor-list tbody tr {
+        @apply grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 p-4;
+    }
+    .monitor-list td {
+        @apply min-w-0 p-0;
+        overflow-wrap: anywhere;
+    }
+    .monitor-list td[colspan] {
+        @apply col-span-2 py-6;
+    }
+    .monitor-list td:first-child {
+        @apply col-start-1 row-start-1 text-base;
+    }
+    .monitor-list .monitor-switch {
+        @apply col-start-2 row-start-1;
+    }
+    .monitor-list .monitor-actions button {
+        @apply h-10 w-10 border;
+    }
+}
+
 /* 媒体表格：当前正在预览的行突出显示 */
 /* ── 播放器舞台（Frostcast 布局）──────────────────────
    桌面：居中卡片，媒体自适应高度；移动端（<640px）：全屏沉浸 */

@@ -55,9 +55,9 @@ export function PriceChart({ ticks, height = 260, unit = "", className }: PriceC
                 <line x1={padX} x2={w - padX} y1={y(max)} y2={y(max)} className="stroke-border" strokeWidth={0.5} vectorEffect="non-scaling-stroke" strokeDasharray="4 4" />
                 <line x1={padX} x2={w - padX} y1={y(min)} y2={y(min)} className="stroke-border" strokeWidth={0.5} vectorEffect="non-scaling-stroke" strokeDasharray="4 4" />
             </svg>
-            <div className="flex justify-between text-xs text-muted-foreground">
+            <div className="flex flex-wrap justify-between gap-1 text-xs text-muted-foreground">
                 <span>{fmt(startTime)}</span>
-                <span>
+                <span className="max-sm:order-last max-sm:w-full max-sm:text-center">
                     高 {max.toFixed(2)} / 低 {min.toFixed(2)} {unit}
                 </span>
                 <span>{fmt(endTime)}</span>

@@ -60,23 +60,23 @@ function QuoteCard({
     // 历史最低低于现价时标绿（现在买比历史最低贵）
     const aboveLow = histLow != null && last != null && histLow > 0 && last > histLow
     return (
-        <Card>
-            <CardHeader className="pb-2">
-                <CardTitle className="flex items-center justify-between gap-2 text-base">
-                    <span className="truncate">{name}</span>
-                    <div className="flex shrink-0 items-center gap-2">
+        <Card className="min-w-0 [overflow-wrap:anywhere]">
+            <CardHeader className="pb-2 max-sm:px-4">
+                <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-base">
+                    <span>{name}</span>
+                    <div className="ml-auto flex min-w-0 items-center gap-2">
                         {!isStock && <Sparkline targetId={targetId} />}
                         <Badge
                             variant="outline"
                             title={symbol}
-                            className="max-w-32 truncate font-mono text-xs text-muted-foreground"
+                            className="max-w-32 font-mono text-xs text-muted-foreground"
                         >
                             {shortSymbol(symbol)}
                         </Badge>
                     </div>
                 </CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="max-sm:px-4">
                 {last == null ? (
                     <Skeleton className="h-10 w-32" />
                 ) : isStock ? (
@@ -115,8 +115,8 @@ function QuoteCard({
                     </div>
                 ) : (
                     <div>
-                        <div className="flex items-baseline gap-2">
-                            <span className="text-3xl font-semibold tabular-nums">{last.toFixed(2)}</span>
+                        <div className="flex flex-wrap items-baseline gap-2">
+                            <span className="text-2xl font-semibold tabular-nums sm:text-3xl">{last.toFixed(2)}</span>
                             <span className="text-sm text-muted-foreground">{quote?.unit ?? ""}</span>
                             {pct != null && (
                                 <span
@@ -188,9 +188,9 @@ function DailyChart({ rows }: { rows: Array<[string, number, number, number, num
                     className={up ? "stroke-red-500" : "stroke-green-500"}
                 />
             </svg>
-            <div className="flex justify-between text-xs text-muted-foreground">
+            <div className="flex flex-wrap justify-between gap-1 text-xs text-muted-foreground">
                 <span>{rows[0][0]}</span>
-                <span>
+                <span className="max-sm:order-last max-sm:w-full max-sm:text-center">
                     区间 {min.toFixed(2)} ~ {max.toFixed(2)}
                 </span>
                 <span>{rows[rows.length - 1][0]}</span>
@@ -222,8 +222,8 @@ export function DashboardPage() {
 
     return (
         <div className="space-y-6">
-            <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3 text-sm text-muted-foreground">
+            <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
                     <span className="flex items-center gap-1.5">
                         {dash.engine.running ? (
                             <>
@@ -236,7 +236,7 @@ export function DashboardPage() {
                         )}
                     </span>
                     <span>轮询 {dash.engine.interval_seconds}s</span>
-                    <span>
+                    <span className="max-sm:w-full">
                         标的 {dash.counts.targets_enabled}/{dash.counts.targets} · 规则{" "}
                         {dash.counts.rules_enabled}/{dash.counts.rules}
                     </span>
@@ -259,7 +259,7 @@ export function DashboardPage() {
                 ))}
             </div>
 
-            <div className="grid gap-4 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <Card>
                     <CardHeader className="pb-2">
                         <CardTitle className="text-base">Au99.99 日线走势（近 90 交易日，上金所官网）</CardTitle>
@@ -281,8 +281,8 @@ export function DashboardPage() {
                                 <div key={a.id} className="flex items-start gap-2 rounded-md border p-2 text-sm">
                                     <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
                                     <div className="min-w-0">
-                                        <div className="flex items-center gap-2">
-                                            <span className="font-medium">{a.rule_name}</span>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="font-medium [overflow-wrap:anywhere]">{a.rule_name}</span>
                                             {a.price != null && (
                                                 <span className="tabular-nums text-muted-foreground">
                                                     @{a.price.toFixed(2)}

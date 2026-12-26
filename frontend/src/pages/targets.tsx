@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Loader2, Plus, RefreshCw, Search, SearchCheck, Trash2 } from "lucide-react"
+import { Loader2, Pencil, Plus, RefreshCw, Search, SearchCheck, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Link } from "react-router-dom"
 import { toast } from "sonner"
@@ -153,7 +153,7 @@ function TargetDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-md">
+            <DialogContent className="grid-cols-1 [overflow-wrap:anywhere] sm:max-w-md">
                 <DialogHeader>
                     <DialogTitle>{editing ? "编辑标的" : "新增监控标的"}</DialogTitle>
                 </DialogHeader>
@@ -391,7 +391,7 @@ function TargetDialog({
                         </Select>
                     </div>
                 </div>
-                <DialogFooter>
+                <DialogFooter className="max-sm:grid max-sm:grid-cols-2 max-sm:gap-3">
                     <Button variant="outline" onClick={() => onOpenChange(false)}>
                         取消
                     </Button>
@@ -490,8 +490,7 @@ export function TargetsPage() {
 
             <Card>
                 <CardContent className="p-0">
-                    <div className="overflow-x-auto">
-                        <Table>
+                    <Table className="monitor-list">
                         <TableHeader>
                             <TableRow>
                                 <TableHead>名称</TableHead>
@@ -514,14 +513,15 @@ export function TargetsPage() {
                             {targets?.map((t) => (
                                 <TableRow key={t.id}>
                                     <TableCell className="font-medium">{t.name}</TableCell>
-                                    <TableCell>
-                                        <Badge variant="outline">{sources?.find((s) => s.name === t.source)?.description || t.source}</Badge>
-                                        <div className="mt-1 text-xs text-muted-foreground">
+                                    <TableCell className="max-lg:col-span-2 max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:gap-2">
+                                        <Badge variant="outline" className="hidden lg:inline-flex">{sources?.find((s) => s.name === t.source)?.description || t.source}</Badge>
+                                        <Badge variant="outline" className="lg:hidden">{t.source}</Badge>
+                                        <div className="text-xs text-muted-foreground lg:mt-1">
                                             {t.briefing_group || categoryBySource.get(t.source)}
                                         </div>
                                     </TableCell>
-                                    <TableCell className="font-mono text-xs">{t.symbol}</TableCell>
-                                    <TableCell className="text-right tabular-nums">
+                                    <TableCell className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere] max-lg:col-span-2">{t.symbol}</TableCell>
+                                    <TableCell className={`tabular-nums max-lg:col-span-2 max-lg:row-start-2 lg:text-right ${t._status?.quote?.last == null ? "max-lg:hidden" : ""}`}>
                                         {t._status?.quote?.last != null ? (
                                             t._status.quote.extra?.kind === "stock" ? (
                                                 <span className="text-xs">
@@ -538,6 +538,7 @@ export function TargetsPage() {
                                             ) : (
                                                 <>
                                                     {t._status.quote.last.toFixed(2)}
+                                                    <span className="ml-1 text-xs lg:hidden">{t._status.quote.unit}</span>
                                                     {t._status.quote.prev_close != null && (
                                                         <span className="ml-1 text-xs text-muted-foreground">
                                                             ({t._status.quote.reference_label ?? "昨收"}{" "}
@@ -551,7 +552,9 @@ export function TargetsPage() {
                                         )}
                                     </TableCell>
                                     <TableCell>
-                                        {t._status?.last_error ? (
+                                        {!t.enabled ? (
+                                            <span className="text-xs text-muted-foreground">已停用</span>
+                                        ) : t._status?.last_error ? (
                                             <span className="text-xs text-red-600" title={t._status.last_error}>
                                                 轮询失败
                                             </span>
@@ -561,14 +564,15 @@ export function TargetsPage() {
                                             <span className="text-xs text-muted-foreground">等待数据</span>
                                         )}
                                     </TableCell>
-                                    <TableCell className="text-right">
+                                    <TableCell className="monitor-switch text-right">
                                         <Switch
+                                            aria-label={`启用${t.name}`}
                                             checked={t.enabled}
                                             onCheckedChange={(v) => toggleMutation.mutate({ id: t.id, enabled: v })}
                                         />
                                     </TableCell>
-                                    <TableCell className="text-right">
-                                        <div className="flex justify-end gap-1">
+                                    <TableCell className="monitor-actions text-right">
+                                        <div className="flex justify-end gap-2 lg:gap-1">
                                             <Button
                                                 variant="ghost"
                                                 size="icon"
@@ -586,7 +590,7 @@ export function TargetsPage() {
                                                     setDialogOpen(true)
                                                 }}
                                             >
-                                                ✎
+                                                <Pencil className="size-4" />
                                             </Button>
                                             <Button
                                                 variant="ghost"
@@ -605,8 +609,7 @@ export function TargetsPage() {
                                 </TableRow>
                             ))}
                         </TableBody>
-                        </Table>
-                    </div>
+                    </Table>
                 </CardContent>
             </Card>
 

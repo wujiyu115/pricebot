@@ -62,9 +62,9 @@ function ChannelCard({ channel }: { channel: ChannelMeta }) {
     }, [channel.name]) // eslint-disable-line react-hooks/exhaustive-deps
 
     const saveMutation = useMutation({
-        mutationFn: () =>
+        mutationFn: (enabled?: boolean) =>
             api.updateChannel(channel.name, {
-                enabled: !channel.config.enabled,
+                enabled,
                 values: Object.fromEntries(Object.entries(values).filter(([, v]) => v !== "")),
             }),
         onSuccess: () => {
@@ -88,20 +88,22 @@ function ChannelCard({ channel }: { channel: ChannelMeta }) {
     return (
         <Card>
             <CardHeader className="pb-3">
-                <CardTitle className="flex items-center justify-between text-base">
-                    <span className="flex items-center gap-2">
+                <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-base">
+                    <span className="flex flex-wrap items-center gap-2">
                         {channel.display_name}
                         <Badge variant="outline" className="font-mono text-xs">
                             {channel.name}
                         </Badge>
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="ml-auto flex items-center gap-2">
                         <span className="text-xs text-muted-foreground">
                             {channel.config.enabled ? "已启用" : "未启用"}
                         </span>
                         <Switch
+                            aria-label={`启用${channel.display_name}`}
                             checked={!!channel.config.enabled}
-                            onCheckedChange={() => saveMutation.mutate()}
+                            disabled={saveMutation.isPending}
+                            onCheckedChange={(checked) => saveMutation.mutate(checked)}
                         />
                     </div>
                 </CardTitle>
@@ -118,7 +120,7 @@ function ChannelCard({ channel }: { channel: ChannelMeta }) {
                         {f.hint && <p className="text-xs text-muted-foreground">{f.hint}</p>}
                     </div>
                 ))}
-                <div className="flex justify-end gap-2 pt-1">
+                <div className="flex flex-wrap justify-end gap-2 pt-1">
                     <Button
                         variant="outline"
                         size="sm"
@@ -153,7 +155,7 @@ export function ChannelsPage() {
                     Bark 为首选渠道；启用开关后规则触发时按渠道推送。测试推送需要先启用渠道。
                 </p>
             </div>
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 [overflow-wrap:anywhere] md:grid-cols-2">
                 {sorted.map((c) => (
                     <ChannelCard key={c.name} channel={c} />
                 ))}

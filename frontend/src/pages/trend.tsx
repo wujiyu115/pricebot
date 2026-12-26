@@ -54,10 +54,10 @@ export function TrendPage() {
             <h1 className="text-xl font-semibold">价格趋势</h1>
 
             <div className="flex flex-wrap items-end gap-4">
-                <div className="min-w-56 space-y-1.5">
+                <div className="w-full min-w-0 space-y-1.5 sm:w-64">
                     <Label>监控标的</Label>
                     <Select value={targetId} onValueChange={setTargetId}>
-                        <SelectTrigger>
+                        <SelectTrigger aria-label="监控标的">
                             <SelectValue placeholder="选择标的" />
                         </SelectTrigger>
                         <SelectContent>
@@ -69,12 +69,14 @@ export function TrendPage() {
                         </SelectContent>
                     </Select>
                 </div>
-                <div className="space-y-1.5">
+                <div className="w-full space-y-1.5 sm:w-auto">
                     <Label>时间范围</Label>
-                    <div className="flex gap-1">
+                    <div className="grid grid-cols-5 gap-1 sm:flex">
                         {RANGES.map((r) => (
                             <Button
                                 key={r.value}
+                                className="max-sm:h-10 max-sm:px-0 max-sm:text-xs"
+                                aria-pressed={hours === r.value}
                                 size="sm"
                                 variant={hours === r.value ? "default" : "outline"}
                                 onClick={() => setHours(r.value)}
@@ -95,9 +97,9 @@ export function TrendPage() {
                         { label: "均值", value: stats.avg },
                     ].map((s) => (
                         <Card key={s.label}>
-                            <CardContent className="pb-3 pt-3">
+                            <CardContent className="py-3 max-lg:px-3">
                                 <div className="text-xs text-muted-foreground">{s.label}</div>
-                                <div className="text-lg font-semibold tabular-nums">
+                                <div className="flex flex-wrap items-baseline text-lg font-semibold tabular-nums [overflow-wrap:anywhere]">
                                     {s.value.toFixed(2)}
                                     <span className="ml-1 text-xs font-normal text-muted-foreground">{unit}</span>
                                 </div>
@@ -109,9 +111,9 @@ export function TrendPage() {
 
             <Card>
                 <CardHeader className="pb-2">
-                    <CardTitle className="text-base">
+                    <CardTitle className="text-base [overflow-wrap:anywhere]">
                         {selected ? `${selected.name} 近 ${hours} 小时走势` : "走势图"}
-                        <span className="ml-2 text-xs font-normal text-muted-foreground">
+                        <span className="mt-1 block text-xs font-normal text-muted-foreground sm:ml-2 sm:inline">
                             tick 数据 {ticks?.length ?? 0} 条，30s 自动刷新
                         </span>
                     </CardTitle>

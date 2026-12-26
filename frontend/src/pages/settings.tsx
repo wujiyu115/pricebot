@@ -161,7 +161,7 @@ function MonitorSettings({ bundle }: { bundle: SettingsBundle }) {
             <CardHeader className="pb-3">
                 <CardTitle className="text-base">监控引擎</CardTitle>
             </CardHeader>
-            <CardContent className="grid gap-4 sm:grid-cols-3">
+            <CardContent className="grid grid-cols-1 gap-4 max-sm:px-4 sm:grid-cols-3">
                 <div className="space-y-1.5">
                     <Label>轮询间隔（秒）</Label>
                     <Input type="number" min={5} value={interval} onChange={(e) => setIntervalValue(e.target.value)} />
@@ -176,14 +176,14 @@ function MonitorSettings({ bundle }: { bundle: SettingsBundle }) {
                 </div>
                 <div className="sm:col-span-3">
                     <div className="rounded-md border p-4">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-3">
                             <div>
                                 <Label>源失效推送</Label>
                                 <p className="mt-1 text-xs text-muted-foreground">
                                     数据源连续获取失败时推送告警（与价格规则推送相互独立）
                                 </p>
                             </div>
-                            <Switch checked={seEnabled} onCheckedChange={setSeEnabled} />
+                            <Switch aria-label="源失效推送" checked={seEnabled} onCheckedChange={setSeEnabled} />
                         </div>
                         {seEnabled && (
                             <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -225,14 +225,14 @@ function MonitorSettings({ bundle }: { bundle: SettingsBundle }) {
                 </div>
                 <div className="sm:col-span-3">
                     <div className="rounded-md border p-4">
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
                             <div>
                                 <Label>行情简报推送</Label>
                                 <p className="mt-1 text-xs text-muted-foreground">
                                     每隔 N 天把所有标的最新价聚合为一条消息推送
                                 </p>
                             </div>
-                            <div className="flex items-center gap-2">
+                            <div className="ml-auto flex items-center gap-4">
                                 <Button
                                     size="sm"
                                     variant="outline"
@@ -241,7 +241,7 @@ function MonitorSettings({ bundle }: { bundle: SettingsBundle }) {
                                 >
                                     {sendBriefingMutation.isPending ? "发送中…" : "立即发送"}
                                 </Button>
-                                <Switch checked={bnEnabled} onCheckedChange={setBnEnabled} />
+                                <Switch aria-label="行情简报推送" checked={bnEnabled} onCheckedChange={setBnEnabled} />
                             </div>
                         </div>
                         {bnEnabled && (
@@ -306,7 +306,7 @@ export function SettingsPage() {
 
             <Card>
                 <CardHeader className="pb-3">
-                    <CardTitle className="flex items-center justify-between text-base">
+                    <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-base">
                         <span>用户覆盖层（user_settings.json，稀疏）</span>
                         <span className="text-xs font-normal text-muted-foreground">
                             {channelCount > 0 ? `notify 已有 ${channelCount} 个渠道配置` : "尚无覆盖"}
@@ -320,7 +320,7 @@ export function SettingsPage() {
                         </Button>
                     </div>
                     {expanded && (
-                        <pre className="mt-3 max-h-96 overflow-auto rounded bg-muted p-3 text-xs">
+                        <pre className="mt-3 max-h-96 overflow-auto rounded bg-muted p-3 text-xs max-sm:whitespace-pre-wrap max-sm:[overflow-wrap:anywhere]">
                             {JSON.stringify(bundle?.user_overrides ?? {}, null, 2)}
                         </pre>
                     )}
