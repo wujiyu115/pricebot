@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Loader2, Plus, RefreshCw, Search, SearchCheck, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
+import { Link } from "react-router-dom"
 import { toast } from "sonner"
 import { api } from "@/api/client"
 import { Badge } from "@/components/ui/badge"
@@ -405,7 +406,8 @@ function TargetDialog({
 
 export function TargetsPage() {
     const queryClient = useQueryClient()
-    const { data: targets, isLoading } = useQuery({ queryKey: ["targets"], queryFn: api.listTargets })
+    const { data, isLoading } = useQuery({ queryKey: ["targets"], queryFn: api.listTargets, refetchInterval: 30_000 })
+    const targets = data?.targets
     const { data: sourceData } = useQuery({ queryKey: ["sources"], queryFn: api.listSources })
     const sources = sourceData?.sources
     const categoryBySource = new Map(sources?.map((s) => [s.name, s.category]))
@@ -459,6 +461,32 @@ export function TargetsPage() {
                     <Plus className="size-4" /> 新增标的
                 </Button>
             </div>
+
+            {data?.event_monitors?.map((monitor) => (
+                <Card key={monitor.id}>
+                    <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+                        <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <Badge variant="outline">事件监控</Badge>
+                                <span className="font-medium">{monitor.name}</span>
+                                <span className={monitor.status === "正常" ? "text-sm text-green-600" : "text-sm text-amber-600"}>
+                                    {monitor.status}
+                                </span>
+                            </div>
+                            <div className="text-xs text-muted-foreground">
+                                {monitor.source} · 每 {monitor.interval_seconds % 60 === 0
+                                    ? `${monitor.interval_seconds / 60} 分钟` : `${monitor.interval_seconds} 秒`} · 外部定时任务
+                            </div>
+                            <div className="text-xs text-muted-foreground">
+                                最近检查 {new Date(monitor.last_check * 1000).toLocaleString("zh-CN", { hour12: false })}
+                            </div>
+                        </div>
+                        <Link className="text-sm text-primary hover:underline" to={`/alerts?target_id=${monitor.id}`}>
+                            查看告警历史
+                        </Link>
+                    </CardContent>
+                </Card>
+            ))}
 
             <Card>
                 <CardContent className="p-0">

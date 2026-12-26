@@ -21,7 +21,7 @@ export function TrendPage() {
     const [targetId, setTargetId] = useState("")
     const [hours, setHours] = useState("24")
 
-    const { data: targets } = useQuery({ queryKey: ["targets"], queryFn: api.listTargets })
+    const { data: targets } = useQuery({ queryKey: ["targets"], queryFn: api.listTargets, select: (data) => data.targets })
     const selected = (targets ?? []).find((t) => t.id === targetId) ?? null
 
     const { data: ticks, isLoading } = useQuery({

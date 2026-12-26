@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import shutil
+import time
 from pathlib import Path
 
 import pytest
@@ -44,6 +46,25 @@ class TestTargetsAPI:
         names = {t["name"] for t in targets}
         assert "上金所黄金9999" in names
         assert "上金所黄金T+D" in names
+
+    def test_event_monitors(self, client, tmp_path):
+        initial = client.get("/api/targets").json()
+        assert initial["event_monitors"] == []
+        directory = tmp_path / "data" / "event_monitors"
+        directory.mkdir()
+        (directory / "bad.json").write_text("{}")
+        monitor = {
+            "id": "demo", "name": "事件提醒", "source": "测试源", "interval_seconds": 300,
+            "last_check": time.time(), "status": "正常",
+        }
+        path = directory / "demo.json"
+        path.write_text(json.dumps({**monitor, "etag": "private"}))
+        response = client.get("/api/targets").json()
+        assert response["event_monitors"] == [monitor]
+        assert [t["id"] for t in response["targets"]] == [t["id"] for t in initial["targets"]]
+        monitor["last_check"] -= 601
+        path.write_text(json.dumps(monitor))
+        assert client.get("/api/targets").json()["event_monitors"][0]["status"] == "检查超时"
 
     def test_sources_listed(self, client):
         resp = client.get("/api/targets/sources")

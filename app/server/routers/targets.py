@@ -2,13 +2,31 @@
 
 from __future__ import annotations
 
+import time
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, HTTPException
 
 from ...core.sources import SourceError, get_source_class, list_source_names, list_sources
-from ...models.schemas import TargetIn, TargetPatch, VerifyIn
-from ..deps import get_services, not_found
+from ...models.schemas import EventMonitor, TargetIn, TargetPatch, VerifyIn
+from ...utils.logger import logger
+from ..deps import get_services, not_found, to_thread
 
 router = APIRouter(prefix="/api/targets", tags=["targets"])
+
+
+def _event_monitors(directory: Path) -> list[EventMonitor]:
+    monitors = []
+    for path in sorted(directory.glob("*.json")):
+        try:
+            monitor = EventMonitor.model_validate_json(path.read_bytes())
+        except (OSError, ValueError):
+            logger.warning(f"无法读取事件监控状态：{path.name}")
+            continue
+        if time.time() - monitor.last_check > 2 * monitor.interval_seconds:
+            monitor.status = "检查超时"
+        monitors.append(monitor)
+    return monitors
 
 
 @router.get("")
@@ -20,7 +38,8 @@ async def list_targets(services=Depends(get_services)):
         view = status_by_id.get(target["id"]) or {}
         status_keys = ("last_poll", "last_error", "error_count", "quote")
         out.append({**target, "_status": {k: view.get(k) for k in status_keys}})
-    return {"targets": out}
+    events = await to_thread(_event_monitors, services.target_store.path.parent / "event_monitors")
+    return {"targets": out, "event_monitors": events}
 
 
 @router.get("/sources")

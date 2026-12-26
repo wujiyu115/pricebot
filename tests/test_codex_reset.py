@@ -9,7 +9,7 @@ import pytest
 
 from app.core.monitor.store import Store
 from app.core.notify import SendResult
-from scripts.codex_reset import NotificationManager, check, resets
+from scripts.codex_reset import NotificationManager, check, resets, run
 
 NOW = datetime.now(timezone.utc)
 EVENT = {
@@ -97,6 +97,27 @@ async def test_poll_and_persist(tmp_path, monkeypatch):
         assert sum("已重置" in alert["message"] for alert in alerts) == 1
 
 
+async def test_event_monitor_heartbeat(tmp_path):
+    state = tmp_path / "codex_reset.json"
+    state.write_text(json.dumps({"sent": {}, "etag": "test"}))
+    path = tmp_path / "event_monitors" / "codex.json"
+    status = 304
+    transport = httpx.MockTransport(lambda req: httpx.Response(status))
+    async with httpx.AsyncClient(transport=transport) as client:
+        await run(client, tmp_path, NOTIFY)
+        monitor = json.loads(path.read_text())
+        assert monitor["id"] == "codex" and monitor["name"] == "Codex 总重置"
+        assert monitor["status"] == "正常" and monitor["last_check"] >= NOW.timestamp()
+        assert monitor["interval_seconds"] == 300
+        status = 429
+        with pytest.raises(httpx.HTTPStatusError):
+            await run(client, tmp_path, NOTIFY)
+        assert json.loads(path.read_text())["status"] == "检查失败"
+        await run(client, tmp_path, {})
+        assert json.loads(path.read_text())["status"] == "未启用通知渠道"
+        assert json.loads(state.read_text()) == {"sent": {}, "etag": "test"}
+
+
 async def test_completed_without_forecast_and_partial_retry(tmp_path, monkeypatch):
     attempts = []
 
@@ -112,7 +133,7 @@ async def test_completed_without_forecast_and_partial_retry(tmp_path, monkeypatc
     path = tmp_path / "codex_reset.json"
     path.write_text(json.dumps({"started": NOW.timestamp() - 300, "sent": {}}))
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        await check(client, tmp_path, NOTIFY)
-        await check(client, tmp_path, NOTIFY)
+        assert await check(client, tmp_path, NOTIFY) == "推送失败，等待重试"
+        assert await check(client, tmp_path, NOTIFY) == "正常"
     assert attempts == [["bark", "ntfy"], ["ntfy"]]
     assert json.loads(path.read_text())["etag"] == '"done"'

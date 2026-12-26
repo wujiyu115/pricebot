@@ -11,6 +11,15 @@ BriefingGroup = Annotated[
 ]
 
 
+class EventMonitor(BaseModel):
+    id: str = Field(pattern=r"^[a-zA-Z0-9_-]+$")
+    name: str = Field(min_length=1, max_length=64)
+    source: str = Field(min_length=1, max_length=64)
+    interval_seconds: int = Field(gt=0, le=86400)
+    last_check: float = Field(gt=0, allow_inf_nan=False)
+    status: str = Field(min_length=1, max_length=64)
+
+
 class TargetIn(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     source: str = Field(min_length=1)

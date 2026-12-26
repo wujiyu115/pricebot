@@ -62,11 +62,10 @@ def save(path: Path, state: dict) -> None:
     Path(tmp.name).replace(path)
 
 
-async def check(client: httpx.AsyncClient, data: Path, notify: dict) -> None:
+async def check(client: httpx.AsyncClient, data: Path, notify: dict) -> str:
     channels = [name for name in CHANNELS if notify.get(name, {}).get("enabled")]
     if not channels:
-        print("Bark 和 ntfy 均未启用")
-        return
+        return "未启用通知渠道"
     path = data / "codex_reset.json"
     if path.exists():
         state = json.loads(path.read_text(encoding="utf-8"))
@@ -76,7 +75,7 @@ async def check(client: httpx.AsyncClient, data: Path, notify: dict) -> None:
     response = await client.get(f"{SITE}/api/events", headers={"If-None-Match": etag} if etag else {})
     if response.status_code == 304:
         print("AI Reset Alert 未更新 (304)")
-        return
+        return "正常"
     response.raise_for_status()
     now = datetime.now(timezone.utc)
     events = list(resets(response.json()["events"], now))
@@ -120,13 +119,29 @@ async def check(client: httpx.AsyncClient, data: Path, notify: dict) -> None:
         state["etag"] = response.headers.get("etag")
     save(path, state)
     print(f"已检查 {len(events)} 条 Codex 总重置记录")
+    return "推送失败，等待重试" if failed else "正常"
+
+
+async def run(client: httpx.AsyncClient, data: Path, notify: dict) -> None:
+    status = "检查失败"
+    try:
+        status = await check(client, data, notify)
+    finally:
+        # 304 也写心跳，和去重状态分开，避免将事件编号、ETag 等暴露给页面。
+        directory = data / "event_monitors"
+        directory.mkdir(exist_ok=True)
+        save(directory / "codex.json", {
+            "id": "codex", "name": "Codex 总重置", "source": "AI Reset Alert",
+            "interval_seconds": 300, "last_check": datetime.now(timezone.utc).timestamp(),
+            "status": status,
+        })
 
 
 async def main() -> None:
     logger.disable("app.core.notify.manager")  # User Scripts 日志不记录设备信息和 ntfy 主题
     notify = ConfigManager("config").user_config.get("notify", {})
     async with httpx.AsyncClient(timeout=15) as client:
-        await check(client, Path("data"), notify)
+        await run(client, Path("data"), notify)
 
 
 if __name__ == "__main__":

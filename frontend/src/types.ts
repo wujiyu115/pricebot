@@ -19,6 +19,15 @@ export interface Quote {
     extra?: Record<string, unknown>
 }
 
+export interface EventMonitor {
+    id: string
+    name: string
+    source: string
+    interval_seconds: number
+    last_check: number
+    status: string
+}
+
 export interface Target {
     id: string
     name: string

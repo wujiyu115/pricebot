@@ -2,6 +2,7 @@ import type {
     Alert,
     ChannelMeta,
     Dashboard,
+    EventMonitor,
     Rule,
     RuleTypeMeta,
     SettingsBundle,
@@ -54,7 +55,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 // ---------------------------------------------------------------- targets
 export const api = {
-    listTargets: () => request<{ targets: Target[] }>("/targets").then((r) => r.targets),
+    listTargets: () => request<{ targets: Target[]; event_monitors: EventMonitor[] }>("/targets"),
     listSources: () =>
         request<{ sources: SourceInfo[]; default_source: string }>("/targets/sources"),
     createTarget: (data: Partial<Target>) => request<{ target: Target }>("/targets", {
@@ -113,7 +114,11 @@ export const api = {
         ).then((r) => r.rows),
 
     // --------------------------------------------------------------- alerts
-    listAlerts: (limit = 50) => request<{ alerts: Alert[] }>(`/alerts?limit=${limit}`).then((r) => r.alerts),
+    listAlerts: (limit = 50, targetId?: string) => {
+        const params = new URLSearchParams({ limit: String(limit) })
+        if (targetId) params.set("target_id", targetId)
+        return request<{ alerts: Alert[] }>(`/alerts?${params}`).then((r) => r.alerts)
+    },
     clearAlerts: () => request<{ ok: boolean }>("/alerts", { method: "DELETE" }),
 
     // ------------------------------------------------------------- channels

@@ -199,7 +199,7 @@ function RuleDialog({
 export function RulesPage() {
     const queryClient = useQueryClient()
     const { data: rules } = useQuery({ queryKey: ["rules"], queryFn: api.listRules })
-    const { data: targets } = useQuery({ queryKey: ["targets"], queryFn: api.listTargets })
+    const { data: targets } = useQuery({ queryKey: ["targets"], queryFn: api.listTargets, select: (data) => data.targets })
     const { data: meta } = useQuery({ queryKey: ["rulesMeta"], queryFn: api.rulesMeta })
     const [dialogOpen, setDialogOpen] = useState(false)
     const [editing, setEditing] = useState<Rule | null>(null)

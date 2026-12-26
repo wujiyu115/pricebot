@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { History, Trash2 } from "lucide-react"
 import { useState } from "react"
+import { useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 import { api } from "@/api/client"
 import { Badge } from "@/components/ui/badge"
@@ -16,15 +17,14 @@ function fmtTime(ts: number): string {
 export function AlertsPage() {
     const queryClient = useQueryClient()
     const [limit, setLimit] = useState("100")
-    const [targetId, setTargetId] = useState("all")
+    const [params, setParams] = useSearchParams()
+    const targetId = params.get("target_id") || "all"
 
-    const { data: targets } = useQuery({ queryKey: ["targets"], queryFn: api.listTargets })
+    const { data } = useQuery({ queryKey: ["targets"], queryFn: api.listTargets })
+    const targets = [...(data?.targets ?? []), ...(data?.event_monitors ?? [])]
     const { data: alerts, isLoading } = useQuery({
         queryKey: ["alerts", limit, targetId],
-        queryFn: async () => {
-            const list = await api.listAlerts(Number(limit))
-            return targetId === "all" ? list : list.filter((a) => a.target_id === targetId)
-        },
+        queryFn: () => api.listAlerts(Number(limit), targetId === "all" ? undefined : targetId),
         refetchInterval: 30_000,
     })
 
@@ -38,7 +38,7 @@ export function AlertsPage() {
         onError: (err) => toast.error(err.message),
     })
 
-    const nameById = new Map((targets ?? []).map((t) => [t.id, t.name]))
+    const nameById = new Map(targets.map((t) => [t.id, t.name]))
 
     return (
         <div className="space-y-4">
@@ -50,13 +50,13 @@ export function AlertsPage() {
                 <div className="flex flex-wrap items-end gap-3">
                     <div className="min-w-0 flex-1 space-y-1">
                         <span className="text-xs text-muted-foreground">标的筛选</span>
-                        <Select value={targetId} onValueChange={setTargetId}>
+                        <Select value={targetId} onValueChange={(id) => setParams(id === "all" ? {} : { target_id: id })}>
                             <SelectTrigger className="w-44">
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
                                 <SelectItem value="all">全部标的</SelectItem>
-                                {(targets ?? []).map((t) => (
+                                {targets.map((t) => (
                                     <SelectItem key={t.id} value={t.id}>
                                         {t.name}
                                     </SelectItem>
