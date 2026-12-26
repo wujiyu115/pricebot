@@ -1,0 +1,118 @@
+from __future__ import annotations
+
+import json
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import pytest
+
+from app.core.monitor.store import Store
+from app.core.notify import SendResult
+from scripts.codex_reset import NotificationManager, check, resets
+
+NOW = datetime.now(timezone.utc)
+EVENT = {
+    "id": "2136595292728484104-2",
+    "tool": "codex",
+    "type": "usage_reset",
+    "stage": "scheduled",
+    "global": False,
+    "scope": "所有付费用户",
+    "announcedAt": (NOW - timedelta(hours=2)).isoformat(),
+    "completedAt": None,
+    "summary": "所有付费用户的 Codex 额度即将重置，预计北京时间 12月27日 08:00前到账。",
+}
+DONE = {**EVENT, "global": True, "stage": "completed", "completedAt": NOW.isoformat(), "summary": "已重置"}
+NOTIFY = {"bark": {"enabled": True}, "ntfy": {"enabled": True}, "webhook": {"enabled": True}}
+
+
+def test_codex_only():
+    excluded = [
+        {**DONE, "tool": "claude-code"},
+        {**DONE, "tool": "antigravity"},
+        {**EVENT, "scope": "Plus 和 Pro 用户"},
+        {**EVENT, "announcedAt": (NOW - timedelta(days=8)).isoformat()},
+        {**EVENT, "stage": "cancelled"},
+        *[{**DONE, "type": name} for name in ("policy", "reset_card", "credit_grant")],
+    ]
+    assert not list(resets(excluded, NOW))
+    assert len(list(resets([EVENT, DONE], NOW))) == 2
+    with pytest.raises(ValueError):
+        list(resets([{**EVENT, "id": "../../bad"}], NOW))
+
+
+async def test_poll_and_persist(tmp_path, monkeypatch):
+    sent = []
+
+    async def send(self, message, channels):
+        sent.append((message, channels))
+        return [SendResult(ch, True) for ch in channels]
+
+    monkeypatch.setattr(NotificationManager, "send", send)
+    old = {**DONE, "id": "old"}
+    feed = [EVENT, old]
+    status = 200
+    headers = []
+
+    def respond(request):
+        headers.append(request.headers.get("If-None-Match"))
+        assert request.url == "https://airesetalert.com/api/events"
+        return httpx.Response(status, json={"events": feed}, headers={"ETag": '"test"'})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        await check(client, tmp_path, {"bark": {"enabled": True}})
+        assert len(sent) == 1
+        message, channels = sent[0]
+        assert channels == ["bark"]
+        assert message.title == "Codex 总重置预告" and "08:00前" in message.body
+        assert message.url.endswith("/reset/2136595292728484104-2/")
+        status = 304
+        await check(client, tmp_path, NOTIFY)
+        assert headers == [None, '"test"']
+        status = 200
+        feed[:] = [{**EVENT, "stage": "rolling_out"}]
+        await check(client, tmp_path, {"bark": {"enabled": True}})
+        assert len(sent) == 1
+        feed[:] = [old, DONE, {**EVENT, "id": "next"}]
+        await check(client, tmp_path, NOTIFY)
+        assert sent[1][1] == ["bark", "ntfy"]
+        feed[:] = [old, EVENT, {**EVENT, "id": "next"}]
+        await check(client, tmp_path, NOTIFY)
+        assert [m.title for m, _ in sent] == ["Codex 总重置预告", "Codex 总重置已完成", "Codex 总重置预告"]
+        state = tmp_path / "codex_reset.json"
+        assert state.stat().st_mode & 0o077 == 0
+        saved = state.read_bytes()
+        status = 429
+        with pytest.raises(httpx.HTTPStatusError):
+            await check(client, tmp_path, NOTIFY)
+        status = 200
+        feed.clear()
+        with pytest.raises(ValueError):
+            await check(client, tmp_path, NOTIFY)
+        assert state.read_bytes() == saved
+    with closing(Store(tmp_path / "pricebot.db")) as store:
+        alerts = store.list_alerts()
+        assert len(alerts) == 3 and all(a["price"] is None for a in alerts)
+        assert sum("已重置" in alert["message"] for alert in alerts) == 1
+
+
+async def test_completed_without_forecast_and_partial_retry(tmp_path, monkeypatch):
+    attempts = []
+
+    async def send(self, message, channels):
+        attempts.append(channels)
+        return [SendResult(ch, ch == "bark" or len(attempts) > 1) for ch in channels]
+
+    def respond(request):
+        assert "If-None-Match" not in request.headers
+        return httpx.Response(200, json={"events": [DONE]}, headers={"ETag": '"done"'})
+
+    monkeypatch.setattr(NotificationManager, "send", send)
+    path = tmp_path / "codex_reset.json"
+    path.write_text(json.dumps({"started": NOW.timestamp() - 300, "sent": {}}))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        await check(client, tmp_path, NOTIFY)
+        await check(client, tmp_path, NOTIFY)
+    assert attempts == [["bark", "ntfy"], ["ntfy"]]
+    assert json.loads(path.read_text())["etag"] == '"done"'

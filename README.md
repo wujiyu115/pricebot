@@ -114,6 +114,20 @@ docker run -d --name pricebot -p 6106:6106 \
 A股代码规则：`sh`/`sz`/`bj` + 6 位数字；指数 `sh000xxx`/`sz399xxx`（单位:点）。涨跌幅按昨收自动计算。
 期货代码规则：品种 + 0（主力连续），如 `SC0`/`RB0`/`CU0`/`HC0`/`J0`/`M0`/`TA0`/`AU0`/`AG0`；涨跌幅按昨结算计算；单位按品种映射（原油=元/桶、金=元/克、银=元/千克、其余=元/吨，可用标的 extra.unit 覆盖）。
 
+## Codex 总重置提醒
+
+Unraid 的 User Scripts 任务 `PriceBot-Codex` 每 5 分钟查询一次 [AI Reset Alert](https://airesetalert.com/) 的 `/api/events`。只关注 Codex 面向所有付费用户或所有用户的额度重置。首次运行跳过历史完成记录。预告和发放中合并提醒一次，网站标记完成时再提醒一次。
+
+任务复用 PriceBot 已启用的 Bark 和 ntfy。可在 User Scripts 暂停或恢复，在 PriceBot 的「告警记录」查看发送结果。`/app/data/codex_reset.json` 保存事件编号、各渠道进度和 ETag，清空告警记录不会重发。更新脚本时，将 `scripts/codex_reset.py` 复制到 NAS 的 PriceBot 应用数据目录下的 `scripts/`，保留现有状态文件。
+
+```bash
+#!/bin/bash
+#arrayStarted=true
+#clearLog=true
+exec /usr/bin/flock -n /run/pricebot-codex.lock /usr/bin/docker exec -i -w /app pricebot python - \
+  < /mnt/user/appdata/pricebot/scripts/codex_reset.py
+```
+
 ## 项目结构
 
 ```
