@@ -526,16 +526,22 @@ class MonitorEngine:
         lines = [f"{name}：{state}"]
         items = extra.get("items") or []
         if isinstance(items, list) and items:
-            lines.append(f"有货{stock_unit}：")
-            for item in items[:10]:
+            labels = []
+            for item in items:
                 if isinstance(item, dict):
                     label = str(item.get("name") or "")
                     price = item.get("price")
                     if isinstance(price, (int, float)):
                         label += f"  ¥{float(price):.2f}"
-                    lines.append(f"· {label}")
+                    labels.append(label)
                 else:
-                    lines.append(f"· {item}")
+                    labels.append(str(item))
+            # 压缩到两行，避免有货面额列一长串；完整列表在库存页/仪表盘看。
+            shown = labels[:2]
+            lines.extend(f"· {label}" for label in shown)
+            remaining = max(len(labels), count) - len(shown)
+            if remaining > 0:
+                lines[-1] += f"（另有 {remaining} 个）"
         lines.append(f"规则：{rule.name}（{rule_type_label(rule.type)}）")
         url = str(extra.get("url") or "")
         if url.startswith("http"):

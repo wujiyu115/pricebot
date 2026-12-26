@@ -795,6 +795,29 @@ class TestStockRules:
         assert alerts[0]["rule_name"] == "补货提醒"
         assert alerts[0]["price"] is None  # 计数不是价格
 
+    async def test_stock_alert_limits_items_to_two_lines(self, store, empty_target_store, rule_store):
+        target = self._add_stock_target(empty_target_store)
+        rule_store.add(
+            Rule(
+                id="r1", target_id=target["id"], name="补货提醒",
+                type="stock_in", threshold=0,
+            ).as_dict()
+        )
+        quote = self._stock_quote(True, 5.0)
+        quote.extra["items"] = [
+            {"name": f"面额{i}", "price": 10.0}
+            for i in range(1, 6)
+        ]
+        helpers.FakeSource.quotes = [quote]
+        engine = build_engine(store, empty_target_store, rule_store)
+        await engine.refresh_now(target["id"])
+        body = helpers.PUSHED[0][1].body
+        item_lines = [line for line in body.splitlines() if line.startswith("· ")]
+        assert len(item_lines) == 2
+        assert "面额1" in item_lines[0] and "面额2" in item_lines[1]
+        assert "另有 3 个" in item_lines[-1]
+        assert "面额3" not in body
+
     async def test_sold_out_rule(self, store, empty_target_store, rule_store):
         target = self._add_stock_target(empty_target_store)
         rule_store.add(
@@ -847,7 +870,7 @@ class TestStockRules:
         await engine.refresh_now(target["id"])
         message = helpers.PUSHED[0][1]
         assert "有货 2/3 个档位" in message.title
-        assert "有货档位：" in message.body
+        assert "· 演示档位" in message.body
 
     async def test_briefing_row_for_stock_target(self, store, empty_target_store, rule_store, monkeypatch):
         monkeypatch.setattr(helpers.FakeSource, "category", "礼品卡库存")
