@@ -30,31 +30,30 @@ function TargetDialog({
     open,
     onOpenChange,
     sources,
+    groups,
+    defaultSource,
     editing,
 }: {
     open: boolean
     onOpenChange: (open: boolean) => void
     sources: SourceInfo[]
+    defaultSource: string
+    groups: string[]
     editing: Target | null
 }) {
     const queryClient = useQueryClient()
     const [name, setName] = useState("")
     const [source, setSource] = useState("")
+    const [briefingGroup, setBriefingGroup] = useState("")
     const [symbol, setSymbol] = useState("")
     const [schedule, setSchedule] = useState<"always" | "sge" | "cn_stock" | "hk_stock" | "us_stock" | "cn_futures">("always")
-    // 股票名称联想搜索（仅 sina_stock 源展示）
     const [searchQ, setSearchQ] = useState("")
     const [debouncedQ, setDebouncedQ] = useState("")
     useEffect(() => {
         const timer = setTimeout(() => setDebouncedQ(searchQ.trim()), 400)
         return () => clearTimeout(timer)
     }, [searchQ])
-    const [ghUrl, setGhUrl] = useState("")
-    const [ghJsonPath, setGhJsonPath] = useState("")
-    const [ghRegex, setGhRegex] = useState("")
-    // manmanbuy：标价 vs 到手价、low/high 统计窗口
-    const [mmbPriceField, setMmbPriceField] = useState<"price" | "final">("price")
-    const [mmbWindowDays, setMmbWindowDays] = useState("90")
+    const [extraValues, setExtraValues] = useState<Record<string, string>>({})
     const [verifyResult, setVerifyResult] = useState<
         | {
               ok: true
@@ -62,6 +61,7 @@ function TargetDialog({
                   name: string
                   last: number
                   prev_close: number | null
+                  reference_label?: string
                   unit: string
                   time: string
                   extra?: Record<string, unknown>
@@ -74,54 +74,37 @@ function TargetDialog({
     // 打开时回填
     useEffect(() => {
         if (open) {
+            const initialSource = editing?.source ?? (defaultSource || sources[0]?.name || "")
             setName(editing?.name ?? "")
-            setSource(editing?.source ?? "sina")
+            setSource(initialSource)
+            setBriefingGroup(editing?.briefing_group ?? "")
             setSymbol(editing?.symbol ?? "")
             setSchedule(editing?.schedule ?? "always")
-            const gh = editing?.extra as Record<string, string> | undefined
-            setGhUrl(gh?.url ?? "")
-            setGhJsonPath(gh?.json_path ?? "")
-            setGhRegex(gh?.regex ?? "")
-            const mmb = editing?.extra as Record<string, unknown> | undefined
-            setMmbPriceField(mmb?.price_field === "final" ? "final" : "price")
-            setMmbWindowDays(mmb?.window_days != null ? String(mmb.window_days) : "90")
+            const values: Record<string, string> = {}
+            for (const f of sources.find((s) => s.name === initialSource)?.extra_fields ?? []) {
+                values[f.key] = String(editing?.extra?.[f.key] ?? f.default ?? "")
+            }
+            setExtraValues(values)
         }
-    }, [open, editing])
+    }, [open, editing, defaultSource, sources])
 
     const sourceMeta = sources.find((s) => s.name === source)
 
     const { data: searchResults, isFetching: searching } = useQuery({
         queryKey: ["stockSearch", debouncedQ],
-        queryFn: () => api.searchTargets(debouncedQ),
-        enabled: source === "sina_stock" && debouncedQ.length >= 1,
+        queryFn: () => api.searchTargets(debouncedQ, source),
+        enabled: !!sourceMeta?.searchable && debouncedQ.length >= 1,
         staleTime: 60_000,
         retry: false,
     })
 
-    function marketLabel(market: string, kind: string): string {
-        if (market === "us") return "美股"
-        if (market === "hk") return "港股"
-        if (kind === "index") return "指数"
-        return "A股"
-    }
-
-    // 按源组装的 extra（generic_http / manmanbuy 各一套）
     function buildExtra(): Record<string, unknown> {
-        if (source === "generic_http") {
-            const extra: Record<string, unknown> = { url: ghUrl }
-            if (ghJsonPath) extra.json_path = ghJsonPath
-            if (ghRegex) extra.regex = ghRegex
-            return extra
+        const extra: Record<string, unknown> = {}
+        for (const f of sourceMeta?.extra_fields ?? []) {
+            const value = (extraValues[f.key] ?? String(f.default ?? "")).trim()
+            if (value) extra[f.key] = f.type === "number" ? Math.trunc(Number(value)) : value
         }
-        if (source === "manmanbuy") {
-            const extra: Record<string, unknown> = { price_field: mmbPriceField }
-            const days = Number(mmbWindowDays)
-            if (mmbWindowDays.trim() !== "" && Number.isFinite(days) && days >= 0) {
-                extra.window_days = Math.trunc(days)
-            }
-            return extra
-        }
-        return {}
+        return extra
     }
 
     const verifyMutation = useMutation({
@@ -133,9 +116,28 @@ function TargetDialog({
 
     const mutation = useMutation({
         mutationFn: async () => {
-            const payload: Record<string, unknown> = { name, source, symbol, schedule }
+            const payload: Partial<Target> = {
+                name,
+                source,
+                symbol,
+                schedule,
+                briefing_group: briefingGroup.trim(),
+            }
             const extra = buildExtra()
-            if (Object.keys(extra).length > 0) payload.extra = extra
+            if (sourceMeta?.extra_fields.length) {
+                // 未在表单展示的高级参数保留；换源或改请求地址时不沿用旧请求头。
+                const saved = editing?.source === source ? editing.extra : undefined
+                if (saved && (!("url" in extra) || saved.url === extra.url)) {
+                    const merged: Record<string, unknown> = { ...saved }
+                    for (const f of sourceMeta.extra_fields) {
+                        if (f.key in extra) merged[f.key] = extra[f.key]
+                        else delete merged[f.key]
+                    }
+                    payload.extra = merged
+                } else {
+                    payload.extra = extra
+                }
+            }
             if (editing) return api.updateTarget(editing.id, payload)
             return api.createTarget(payload)
         },
@@ -161,7 +163,16 @@ function TargetDialog({
                     </div>
                     <div className="space-y-1.5">
                         <Label>数据源</Label>
-                        <Select value={source} onValueChange={setSource}>
+                        <Select
+                            value={source}
+                            onValueChange={(next) => {
+                                setSource(next)
+                                const fields = sources.find((s) => s.name === next)?.extra_fields ?? []
+                                setExtraValues(Object.fromEntries(fields.map((f) => [f.key, String(f.default ?? "")])))
+                                setSymbol("")
+                                setVerifyResult(null)
+                            }}
+                        >
                             <SelectTrigger>
                                 <SelectValue />
                             </SelectTrigger>
@@ -176,7 +187,7 @@ function TargetDialog({
                     </div>
                     <div className="space-y-1.5">
                         <div className="flex items-center justify-between">
-                            <Label>代码</Label>
+                            <Label htmlFor="target-symbol">{sourceMeta?.symbol_label ?? "代码"}</Label>
                             <button
                                 type="button"
                                 className="flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
@@ -191,10 +202,10 @@ function TargetDialog({
                                 ) : (
                                     <SearchCheck className="size-3.5" />
                                 )}
-                                {verifyMutation.isPending ? "查询中…" : "验证代码"}
+                                {verifyMutation.isPending ? "查询中…" : "验证"}
                             </button>
                         </div>
-                        {source === "sina_stock" && (
+                        {sourceMeta?.searchable && (
                             <div className="relative">
                                 <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                                 <Input
@@ -206,12 +217,14 @@ function TargetDialog({
                             </div>
                         )}
                         <Input
+                            id="target-symbol"
                             value={symbol}
                             onChange={(e) => {
                                 setSymbol(e.target.value)
                                 setVerifyResult(null)
                             }}
-                            placeholder="如: SGE_AU9999"
+                            placeholder={sourceMeta?.known_symbols[Object.keys(sourceMeta?.known_symbols ?? {})[0] ?? ""]
+                                ? `如: ${Object.keys(sourceMeta.known_symbols)[0]}` : "输入数据源提供的代码或链接"}
                         />
                         {verifyResult && (
                             <div
@@ -226,7 +239,9 @@ function TargetDialog({
                                             {verifyResult.quote.extra.in_stock ? (
                                                 <span className="font-semibold text-green-700">
                                                     有货 {String(verifyResult.quote.extra.stock_count)}/
-                                                    {String(verifyResult.quote.extra.sku_total ?? "?")} 个面额
+                                                    {String(verifyResult.quote.extra.sku_total ?? "?")} 个{
+                                                        String(verifyResult.quote.extra.stock_unit ?? "面额")
+                                                    }
                                                 </span>
                                             ) : (
                                                 <span className="font-semibold">全部售罄</span>
@@ -244,7 +259,8 @@ function TargetDialog({
                                             )}
                                             {verifyResult.quote.prev_close != null && (
                                                 <span className="ml-1 opacity-80">
-                                                    (昨收 {verifyResult.quote.prev_close.toFixed(2)})
+                                                    ({verifyResult.quote.reference_label ?? "昨收"}{" "}
+                                                    {verifyResult.quote.prev_close.toFixed(2)})
                                                 </span>
                                             )}
                                         </>
@@ -254,7 +270,7 @@ function TargetDialog({
                                 )}
                             </div>
                         )}
-                        {source === "sina_stock" && debouncedQ && (
+                        {sourceMeta?.searchable && debouncedQ && (
                             <div className="max-h-44 space-y-1 overflow-y-auto rounded-md border p-1.5">
                                 {searching && (
                                     <div className="flex items-center gap-1.5 px-1 py-1 text-xs text-muted-foreground">
@@ -278,7 +294,7 @@ function TargetDialog({
                                     >
                                         <span className="flex min-w-0 items-center gap-1.5">
                                             <span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
-                                                {marketLabel(item.market, item.kind)}
+                                                {item.label}
                                             </span>
                                             <span className="truncate">{item.name}</span>
                                         </span>
@@ -303,90 +319,55 @@ function TargetDialog({
                             </div>
                         )}
                     </div>
-                    {source === "generic_http" && (
+                    {sourceMeta?.extra_fields.length ? (
                         <div className="space-y-3 rounded-md border p-3">
-                            <div className="space-y-1.5">
-                                <Label>接口 URL（必填）</Label>
-                                <Input
-                                    value={ghUrl}
-                                    onChange={(e) => setGhUrl(e.target.value)}
-                                    placeholder="https://www.mi.com/buy/detail?product_id=10000229"
-                                />
-                            </div>
-                            <div className="space-y-1.5">
-                                <Label>JSONPath（JSON 接口）</Label>
-                                <Input
-                                    value={ghJsonPath}
-                                    onChange={(e) => setGhJsonPath(e.target.value)}
-                                    placeholder="data.price（与正则二选一）"
-                                />
-                            </div>
-                            <div className="space-y-1.5">
-                                <Label>正则（HTML/文本，第一个捕获组）</Label>
-                                <Input
-                                    value={ghRegex}
-                                    onChange={(e) => setGhRegex(e.target.value)}
-                                    placeholder={'"price":"([0-9.]+)"'}
-                                />
-                            </div>
-                            <p className="text-xs text-muted-foreground">
-                                适合服务端渲染价格的商城/API；京东/淘宝商品页价格由 JS
-                                加载且需登录，不支持直接抓取，请用带 Cookie 的三方价格接口。
-                            </p>
+                            {sourceMeta.extra_fields.map((f) => (
+                                <div key={f.key} className="space-y-1.5">
+                                    <Label htmlFor={`extra-${f.key}`}>{f.label}{f.required ? "（必填）" : ""}</Label>
+                                    {f.options ? (
+                                        <Select
+                                            value={extraValues[f.key] ?? String(f.default ?? "")}
+                                            onValueChange={(v) => setExtraValues((prev) => ({ ...prev, [f.key]: v }))}
+                                        >
+                                            <SelectTrigger id={`extra-${f.key}`}><SelectValue /></SelectTrigger>
+                                            <SelectContent>
+                                                {Object.entries(f.options).map(([value, label]) => (
+                                                    <SelectItem key={value} value={value}>{label}</SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    ) : (
+                                        <Input
+                                            id={`extra-${f.key}`}
+                                            type={f.type ?? "text"}
+                                            min={f.min}
+                                            value={extraValues[f.key] ?? String(f.default ?? "")}
+                                            placeholder={f.placeholder}
+                                            onChange={(e) => setExtraValues((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                                        />
+                                    )}
+                                </div>
+                            ))}
                         </div>
-                    )}
-                    {source === "manmanbuy" && (
-                        <div className="space-y-3 rounded-md border p-3">
-                            <div className="space-y-1.5">
-                                <Label>价格口径</Label>
-                                <Select
-                                    value={mmbPriceField}
-                                    onValueChange={(v) => setMmbPriceField(v as "price" | "final")}
-                                >
-                                    <SelectTrigger>
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="price">商品标价</SelectItem>
-                                        <SelectItem value="final">到手价（含满减/券）</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="space-y-1.5">
-                                <Label>区间统计窗口（天）</Label>
-                                <Input
-                                    type="number"
-                                    min={0}
-                                    value={mmbWindowDays}
-                                    onChange={(e) => setMmbWindowDays(e.target.value)}
-                                    placeholder="90（0 = 全历史）"
-                                />
-                            </div>
-                            <p className="text-xs text-muted-foreground">
-                                代码填商品链接（如 item.jd.com/100012043978.html）或慢慢买商品 id。
-                                返回当前价 + 区间最低/最高，历史最低与价位文案随行情展示。
-                            </p>
-                        </div>
-                    )}
-                    {source === "pockyt" && (
-                        <div className="space-y-1.5 rounded-md border p-3">
-                            <p className="text-xs text-muted-foreground">
-                                代码填 Pockyt 店铺的<b>礼品卡品牌名</b>（如 Apple Gift Card），
-                                对应页面 shop.pockyt.io/goods/&lt;品牌&gt;/all。
-                                返回有货面额数（0 = 全部售罄），配合「补货通知 / 售罄通知」规则使用；
-                                可选 extra：product_name（商品名子串）、region（如 US）。
-                            </p>
-                        </div>
-                    )}
-                    {source === "seagm" && (
-                        <div className="space-y-1.5 rounded-md border p-3">
-                            <p className="text-xs text-muted-foreground">
-                                代码填 SEAGM 商品页链接或 slug（如 apple-gift-card-us），
-                                对应页面 seagm.com/zh-cn/&lt;slug&gt;。返回有货面额数（0 = 全部售罄），
-                                配合「补货通知 / 售罄通知」规则使用。
-                            </p>
-                        </div>
-                    )}
+                    ) : null}
+                    {sourceMeta?.hint && <p className="text-xs text-muted-foreground">{sourceMeta.hint}</p>}
+                    <div className="space-y-1.5">
+                        <Label htmlFor="briefing-group">简报分组</Label>
+                        <Input
+                            id="briefing-group"
+                            value={briefingGroup}
+                            onChange={(e) => setBriefingGroup(e.target.value)}
+                            maxLength={24}
+                            list="briefing-groups"
+                            placeholder={sourceMeta ? `自动 · ${sourceMeta.category}` : "跟随数据源"}
+                        />
+                        <datalist id="briefing-groups">
+                            {groups.map((group) => (
+                                <option key={group} value={group} />
+                            ))}
+                        </datalist>
+                        <p className="text-xs text-muted-foreground">留空跟随数据源，填写相同名称的标的会合并到一组。</p>
+                    </div>
                     <div className="space-y-1.5">
                         <Label>轮询时段</Label>
                         <Select
@@ -425,7 +406,13 @@ function TargetDialog({
 export function TargetsPage() {
     const queryClient = useQueryClient()
     const { data: targets, isLoading } = useQuery({ queryKey: ["targets"], queryFn: api.listTargets })
-    const { data: sources } = useQuery({ queryKey: ["sources"], queryFn: api.listSources })
+    const { data: sourceData } = useQuery({ queryKey: ["sources"], queryFn: api.listSources })
+    const sources = sourceData?.sources
+    const categoryBySource = new Map(sources?.map((s) => [s.name, s.category]))
+    const groups = new Set(categoryBySource.values())
+    for (const target of targets ?? []) {
+        if (target.briefing_group) groups.add(target.briefing_group)
+    }
     const [dialogOpen, setDialogOpen] = useState(false)
     const [editing, setEditing] = useState<Target | null>(null)
 
@@ -500,7 +487,10 @@ export function TargetsPage() {
                                 <TableRow key={t.id}>
                                     <TableCell className="font-medium">{t.name}</TableCell>
                                     <TableCell>
-                                        <Badge variant="outline">{t.source}</Badge>
+                                        <Badge variant="outline">{sources?.find((s) => s.name === t.source)?.description || t.source}</Badge>
+                                        <div className="mt-1 text-xs text-muted-foreground">
+                                            {t.briefing_group || categoryBySource.get(t.source)}
+                                        </div>
                                     </TableCell>
                                     <TableCell className="font-mono text-xs">{t.symbol}</TableCell>
                                     <TableCell className="text-right tabular-nums">
@@ -510,7 +500,8 @@ export function TargetsPage() {
                                                     {t._status.quote.extra.in_stock ? (
                                                         <span className="text-green-600">
                                                             有货 {t._status.quote.last}/
-                                                            {String(t._status.quote.extra.sku_total ?? "?")}
+                                                            {String(t._status.quote.extra.sku_total ?? "?")} 个
+                                                            {String(t._status.quote.extra.stock_unit ?? "面额")}
                                                         </span>
                                                     ) : (
                                                         <span className="text-muted-foreground">售罄</span>
@@ -521,7 +512,8 @@ export function TargetsPage() {
                                                     {t._status.quote.last.toFixed(2)}
                                                     {t._status.quote.prev_close != null && (
                                                         <span className="ml-1 text-xs text-muted-foreground">
-                                                            (昨收 {t._status.quote.prev_close.toFixed(2)})
+                                                            ({t._status.quote.reference_label ?? "昨收"}{" "}
+                                                            {t._status.quote.prev_close.toFixed(2)})
                                                         </span>
                                                     )}
                                                 </>
@@ -594,6 +586,8 @@ export function TargetsPage() {
                 open={dialogOpen}
                 onOpenChange={setDialogOpen}
                 sources={sources ?? []}
+                groups={[...groups]}
+                defaultSource={sourceData?.default_source ?? ""}
                 editing={editing}
             />
         </div>

@@ -96,7 +96,12 @@ async def search_stocks(query: str, timeout: float = 5.0) -> list[dict]:
     async with httpx.AsyncClient(timeout=timeout, headers=_HEADERS) as client:
         resp = await client.get(url, params=params)
     resp.raise_for_status()
-    return parse_smartbox(resp.text)
+    results = parse_smartbox(resp.text)
+    for item in results:
+        item["label"] = {"us": "美股", "hk": "港股"}.get(
+            item["market"], "指数" if item["kind"] == "index" else "A股"
+        )
+    return results
 
 
 __all__ = ["parse_smartbox", "search_stocks"]

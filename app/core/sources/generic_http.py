@@ -47,6 +47,15 @@ def extract_json_path(data: Any, path: str) -> Any:
 @register
 class GenericHTTPSource(SourceAdapter):
     name = "generic_http"
+    category = "其他"
+    symbol_label = "自定义代码"
+    hint = "支持服务端返回的数字、JSON 和 HTML，无法获取需运行网页脚本才能显示的价格。"
+    extra_fields = (
+        {"key": "url", "label": "接口 URL", "type": "url", "required": True,
+         "placeholder": "https://example.com/price"},
+        {"key": "json_path", "label": "JSONPath（JSON 接口）", "placeholder": "data.price（与正则二选一）"},
+        {"key": "regex", "label": "正则（HTML/文本，第一个捕获组）", "placeholder": '"price":"([0-9.]+)"'},
+    )
     description = "通用 HTTP 数据源（JSONPath/正则提取，免代码接入任意接口）"
 
     def __init__(self, timeout: float = 10.0) -> None:

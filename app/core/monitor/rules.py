@@ -33,22 +33,30 @@ RuleType = Literal[
 STOCK_RULE_TYPES = frozenset({"stock_in", "stock_out"})
 
 
-RULE_TYPES: list[dict[str, str]] = [
+RULE_TYPES: list[dict[str, Any]] = [
     {"value": "cross_above", "label": "上穿阈值", "hint": "最新价 ≥ 阈值时触发"},
     {"value": "cross_below", "label": "下穿阈值", "hint": "最新价 ≤ 阈值时触发"},
-    {"value": "pct_move_up", "label": "窗口涨幅%", "hint": "N 分钟内涨幅 ≥ 阈值(%)"},
-    {"value": "pct_move_down", "label": "窗口跌幅%", "hint": "N 分钟内跌幅 ≥ 阈值(%)"},
-    {"value": "price_move_up", "label": "窗口涨额", "hint": "N 分钟内上涨 ≥ 阈值(元)"},
-    {"value": "price_move_down", "label": "窗口跌额", "hint": "N 分钟内下跌 ≥ 阈值(元)"},
+    {"value": "pct_move_up", "label": "窗口涨幅%", "hint": "N 分钟内涨幅 ≥ 阈值(%)", "window": True},
+    {"value": "pct_move_down", "label": "窗口跌幅%", "hint": "N 分钟内跌幅 ≥ 阈值(%)", "window": True},
+    {
+        "value": "price_move_up", "label": "窗口涨额",
+        "hint": "N 分钟内涨幅 ≥ 阈值（报价单位）", "window": True,
+    },
+    {
+        "value": "price_move_down", "label": "窗口跌额",
+        "hint": "N 分钟内跌幅 ≥ 阈值（报价单位）", "window": True,
+    },
     {
         "value": "stock_in",
         "label": "补货通知",
         "hint": "库存类标的：无货→有货时触发一次（无需阈值）",
+        "edge": True,
     },
     {
         "value": "stock_out",
         "label": "售罄通知",
         "hint": "库存类标的：有货→无货时触发一次（无需阈值）",
+        "edge": True,
     },
 ]
 

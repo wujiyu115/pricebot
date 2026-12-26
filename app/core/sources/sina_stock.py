@@ -29,6 +29,7 @@ from typing import Any, ClassVar
 
 import httpx
 
+from ..search import search_stocks
 from .base import Quote, SourceAdapter, SourceError, parse_float, register
 
 _HEADERS = {
@@ -47,6 +48,8 @@ _US_EXCH_SUFFIX = (".oq", ".n", ".am", ".ps", ".ob", ".pk")
 @register
 class SinaStockSource(SourceAdapter):
     name = "sina_stock"
+    category = "市场行情"
+    search = staticmethod(search_stocks)
     description = "新浪 股票行情（沪深京 A股/指数 + 港股 + 美股：最新价、涨跌幅、盘口）"
     homepage = "https://finance.sina.com.cn"
     known_symbols: ClassVar[dict[str, str]] = {

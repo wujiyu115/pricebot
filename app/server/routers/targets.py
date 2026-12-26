@@ -4,9 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ...core.sources import list_source_names
-from ...core.sources.base import SourceError, get_source_class
-from ...core.search import search_stocks
+from ...core.sources import SourceError, get_source_class, list_source_names, list_sources
 from ...models.schemas import TargetIn, TargetPatch, VerifyIn
 from ..deps import get_services, not_found
 
@@ -27,19 +25,22 @@ async def list_targets(services=Depends(get_services)):
 
 @router.get("/sources")
 async def get_sources(services=Depends(get_services)):
-    from ...core.sources import list_sources
-
-    return {"sources": list_sources()}
+    default = services.target_store.DEFAULT_TARGETS[0]["source"]
+    return {"sources": list_sources(), "default_source": default}
 
 
 @router.get("/search")
-async def search_symbol(q: str, services=Depends(get_services)):
-    """按名称/拼音/代码联想搜索股票（A股/指数/港股），返回 sina_stock 可用候选。"""
+async def search_symbol(q: str, source: str | None = None, services=Depends(get_services)):
+    """按数据源声明的 search 能力联想候选；未指定 source 时用首个可搜索的源。"""
     query = q.strip()
     if not query:
         raise HTTPException(status_code=422, detail="query is empty")
+    if source is None:
+        source = next((item["name"] for item in list_sources() if item["searchable"]), "")
+    if source not in list_source_names() or (search := get_source_class(source).search) is None:
+        raise HTTPException(status_code=422, detail="该数据源不支持搜索")
     try:
-        results = await search_stocks(query, timeout=float(services.engine.timeout))
+        results = await search(query, timeout=float(services.engine.timeout))
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"search failed: {exc}") from exc
     return {"results": results}
@@ -53,7 +54,7 @@ async def verify_symbol(payload: VerifyIn, services=Depends(get_services)):
     source_cls = get_source_class(payload.source)
     source = source_cls(timeout=float(services.engine.timeout))
     try:
-        quote = await source.fetch(payload.symbol, payload.extra or {})
+        quote = await source.fetch_quote(payload.symbol, payload.extra or {})
     except SourceError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:  # 上游网络/解析异常统一回报

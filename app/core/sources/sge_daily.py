@@ -27,6 +27,7 @@ _HEADERS = {
 @register
 class SGEDailySource(SourceAdapter):
     name = "sge_daily"
+    category = "市场行情"
     description = "上金所官网每日行情（日K收盘价，适合收盘监控与历史走势）"
     homepage = "https://www.sge.com.cn/sjzx/mrhq"
     known_symbols: ClassVar[dict[str, str]] = {

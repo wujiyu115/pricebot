@@ -22,6 +22,7 @@ class Message:
     url: str = ""
     severity: str = "info"  # info | warn | alert
     extra: dict[str, Any] = field(default_factory=dict)
+    markdown: str = ""  # 可选的富文本正文，其他渠道仍可使用 body
 
 
 @dataclass

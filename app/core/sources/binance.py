@@ -27,6 +27,10 @@ _SYMBOL_RE = re.compile(r"^[A-Z0-9]{5,20}$")
 @register
 class BinanceSource(SourceAdapter):
     name = "binance"
+    category = "加密货币"
+    symbol_label = "交易对"
+    reference_label = "24h 开盘价"
+    change_label = "24h"
     description = "Binance 公共行情镜像（加密货币 USDT 交易对，仅技术演示）"
     homepage = "https://data-api.binance.vision"
     known_symbols: ClassVar[dict[str, str]] = {

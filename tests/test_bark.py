@@ -83,6 +83,23 @@ class TestBark:
         result = await BarkNotifier().send(Message(title="📊 价格简报 · 10 个标的", body=body), CONFIG)
         assert result.ok is True
         assert len(requests) == 2
+        payload = json.loads(requests[0].content)
+        assert payload["body"] == body
+        assert "url" not in payload
+        assert "markdown" not in payload
+
+    async def test_briefing_markdown_and_fallback(self, install_bark_transport):
+        requests = install_bark_transport(success_handler)
+        msg = Message(title="简报", body="商品\n🔗 https://x.test", markdown="[商品](https://x.test)")
+        await BarkNotifier().send(msg, CONFIG)
+        payload = json.loads(requests[0].content)
+        assert payload["markdown"] == msg.markdown and payload["body"] == msg.body
+        assert "url" not in payload
+
+        msg.body = msg.markdown = "金" * 700
+        await BarkNotifier().send(msg, CONFIG)
+        large = json.loads(requests[-1].content)
+        assert "markdown" not in large and large["body"] == msg.body
 
     async def test_no_device_keys_fails(self, install_bark_transport):
         requests = install_bark_transport(success_handler)

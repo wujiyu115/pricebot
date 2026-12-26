@@ -50,6 +50,7 @@ function QuoteCard({
     const inStock = ex.in_stock === true
     const stockCount = typeof ex.stock_count === "number" ? ex.stock_count : (last ?? 0)
     const skuTotal = typeof ex.sku_total === "number" ? ex.sku_total : null
+    const stockUnit = typeof ex.stock_unit === "string" && ex.stock_unit ? ex.stock_unit : "面额"
     const stockItems = Array.isArray(ex.items)
         ? (ex.items as Array<Record<string, unknown>>).filter((i) => typeof i === "object" && i !== null)
         : []
@@ -90,7 +91,7 @@ function QuoteCard({
                                 {inStock ? "有货" : "售罄"}
                             </span>
                             <span className="text-sm text-muted-foreground tabular-nums">
-                                {stockCount}/{skuTotal ?? "?"} 个面额
+                                {stockCount}/{skuTotal ?? "?"} 个{stockUnit}
                             </span>
                         </div>
                         {inStock && stockItems.length > 0 && (
@@ -107,7 +108,7 @@ function QuoteCard({
                                     </div>
                                 ))}
                                 {stockItems.length > 6 && (
-                                    <div className="text-muted-foreground">… 等 {stockItems.length} 个面额</div>
+                                    <div className="text-muted-foreground">… 等 {stockItems.length} 个{stockUnit}</div>
                                 )}
                             </div>
                         )}
@@ -116,7 +117,7 @@ function QuoteCard({
                     <div>
                         <div className="flex items-baseline gap-2">
                             <span className="text-3xl font-semibold tabular-nums">{last.toFixed(2)}</span>
-                            <span className="text-sm text-muted-foreground">{quote?.unit ?? "元/克"}</span>
+                            <span className="text-sm text-muted-foreground">{quote?.unit ?? ""}</span>
                             {pct != null && (
                                 <span
                                     className={cn(
@@ -131,7 +132,9 @@ function QuoteCard({
                         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                             {quote?.bid != null && <span>买一 {quote.bid.toFixed(2)}</span>}
                             {quote?.ask != null && <span>卖一 {quote.ask.toFixed(2)}</span>}
-                            {quote?.prev_close != null && <span>昨收 {quote.prev_close.toFixed(2)}</span>}
+                            {quote?.prev_close != null && (
+                                <span>{quote.reference_label ?? "昨收"} {quote.prev_close.toFixed(2)}</span>
+                            )}
                             {quote?.low != null && quote?.high != null && (
                                 <span>
                                     区间 {quote.low.toFixed(2)}–{quote.high.toFixed(2)}

@@ -24,8 +24,8 @@ function RuleDialog({
 }: {
     open: boolean
     onOpenChange: (open: boolean) => void
-    targets: Array<{ id: string; name: string }>
-    ruleTypes: Array<{ value: RuleType; label: string; hint: string }>
+    targets: Array<{ id: string; name: string; unit?: string }>
+    ruleTypes: Array<{ value: RuleType; label: string; hint: string; edge?: boolean; window?: boolean }>
     channels: Array<{ name: string; display_name: string }>
     editing: Rule | null
 }) {
@@ -53,9 +53,9 @@ function RuleDialog({
     }, [open, editing, targets])
 
     const typeMeta = ruleTypes.find((t) => t.value === type)
-    const isWindowRule = type.startsWith("pct_") || type.startsWith("price_")
-    // 库存类规则（补货/售罄）只看状态翻转，没有阈值和窗口
-    const isStockRule = type === "stock_in" || type === "stock_out"
+    const isWindowRule = !!typeMeta?.window
+    const isStockRule = !!typeMeta?.edge
+    const selectedTarget = targets.find((t) => t.id === targetId)
 
     const mutation = useMutation({
         mutationFn: async () => {
@@ -128,7 +128,7 @@ function RuleDialog({
                         {typeMeta && <p className="text-xs text-muted-foreground">{typeMeta.hint}</p>}
                     </div>
                     <div className="space-y-1.5">
-                        <Label>{type.startsWith("pct_") ? "阈值 (%)" : "阈值 (元/克)"}</Label>
+                        <Label>阈值{type.startsWith("pct_") ? " (%)" : selectedTarget?.unit ? ` (${selectedTarget.unit})` : ""}</Label>
                         <Input
                             type="number"
                             step="0.01"
@@ -271,12 +271,12 @@ export function RulesPage() {
                                         <Badge variant="secondary">{typeLabel(r.type)}</Badge>
                                     </TableCell>
                                     <TableCell className="tabular-nums">
-                                        {r.type === "stock_in" || r.type === "stock_out" ? (
+                                        {meta?.rule_types.find((t) => t.value === r.type)?.edge ? (
                                             <span className="text-muted-foreground">—</span>
                                         ) : (
                                             <>
                                                 {r.type.startsWith("pct_") ? `${r.threshold}%` : r.threshold}
-                                                {(r.type.startsWith("pct_") || r.type.startsWith("price_")) && (
+                                                {meta?.rule_types.find((t) => t.value === r.type)?.window && (
                                                     <span className="text-xs text-muted-foreground">
                                                         {" "}
                                                         / {r.window_minutes}min
@@ -344,7 +344,7 @@ export function RulesPage() {
             <RuleDialog
                 open={dialogOpen}
                 onOpenChange={setDialogOpen}
-                targets={(targets ?? []).map((t) => ({ id: t.id, name: t.name }))}
+                targets={(targets ?? []).map((t) => ({ id: t.id, name: t.name, unit: t._status?.quote?.unit }))}
                 ruleTypes={meta?.rule_types ?? []}
                 channels={meta?.channels ?? []}
                 editing={editing}

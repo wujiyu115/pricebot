@@ -149,6 +149,10 @@ def _norm_text(s: str) -> str:
 @register
 class SmzdmSource(SourceAdapter):
     name = "smzdm"
+    category = "商品价格"
+    symbol_label = "商品关键词"
+    reference_label = "原价"
+    change_label = "较原价"
     description = "什么值得买·好价搜索（symbol 填商品关键词，返回最新匹配好价）"
     homepage = "https://www.smzdm.com"
     known_symbols: ClassVar[dict[str, str]] = {

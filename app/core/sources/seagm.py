@@ -155,6 +155,11 @@ def summarize_text(items: list[dict[str, Any]], available: list[dict[str, Any]])
 @register
 class SeagmSource(SourceAdapter):
     name = "seagm"
+    category = "礼品卡库存"
+    kind = "stock"
+    stock_unit = "面额"
+    symbol_label = "商品链接或 slug"
+    hint = "支持 SEAGM 商品页链接或路径末段。按有货面额数监控，可添加补货、售罄通知。"
     description = "SEAGM·礼品卡库存（symbol 填商品页链接或 slug，有货面额数为 0 即售罄）"
     homepage = "https://www.seagm.com"
     known_symbols: ClassVar[dict[str, str]] = {
@@ -192,7 +197,7 @@ class SeagmSource(SourceAdapter):
         available = [item for item in items if item["in_stock"]]
         title = parse_title(page) or symbol
         extra_out: dict[str, Any] = {
-            "kind": "stock",
+            "kind": self.kind,
             "url": url,
             "in_stock": bool(available),
             "stock_count": len(available),

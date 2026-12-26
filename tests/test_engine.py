@@ -384,10 +384,9 @@ class TestBriefingNotify:
         msg = helpers.PUSHED[0][1]
         assert "价格简报" in msg.title
         assert "1 个标的" in msg.title
-        assert "测试黄金" in msg.body
-        assert "897.00" in msg.body
-        assert "较昨收 -0.33%" in msg.body
-        assert "每 1 天一次" in msg.body
+        assert "测试黄金  897.00 元/克  -0.33%" in msg.body
+        assert msg.body.endswith(" · 每日简报")
+        assert "【加密货币" not in msg.body
         alerts = store.list_alerts(limit=10)
         assert alerts[0]["rule_id"] == "briefing" and alerts[0]["price"] is None
 
@@ -436,7 +435,7 @@ class TestBriefingNotify:
         assert "3 个标的" in helpers.PUSHED[1][1].title
         assert all(n in body for n in ("测试黄金", "另一个", "暂无报价"))
         assert "895.00" in body and "896.00" in body and "897.00" in body
-        assert "暂无报价" not in body.split("─────")[0].replace("暂无报价：", "")  # 无报价行不出现
+        assert "个标的暂无报价" not in body
 
     async def test_manual_send_ignores_enabled(self, store, empty_target_store, rule_store):
         target = add_target(empty_target_store)
@@ -670,24 +669,23 @@ class TestMessageLinks:
         await engine.refresh_now(t1["id"])
         msg = helpers.PUSHED[0][1]
         assert "🔗 https://post.smzdm.com/p/xyz/" in msg.body
-        assert msg.url == "https://post.smzdm.com/p/xyz/"  # 整条消息跳转 = 源链接
+        assert msg.url == ""
 
         engine._brief_sent_at = time.time() - 86400 - 1
         helpers.FakeSource.quotes = [helpers.Quote(symbol="FAKE_GOLD", name="自定义链接", last=896.0)]
         await engine.refresh_now(t2["id"])
         msg2 = helpers.PUSHED[1][1]
         assert "🔗 https://example.com/product" in msg2.body
-        assert msg2.url == "https://example.com/product"  # 后一个有链接的标的覆盖跳转链接
+        assert msg2.url == ""
 
         engine._brief_sent_at = time.time() - 86400 - 1
         helpers.FakeSource.quotes = [helpers.Quote(symbol="FAKE_GOLD", name="无链接", last=897.0)]
         await engine.refresh_now(t3["id"])
         msg3 = helpers.PUSHED[2][1]
-        # 聚合的是全部有报价标的：t1/t2 的历史报价仍在，其链接行仍在，跳转=最后一个有链接的 t2
         assert "3 个标的" in msg3.title
-        assert "https://post.smzdm.com/p/xyz/" in msg3.body
-        assert "https://example.com/product" in msg3.body
-        assert msg3.url == "https://example.com/product"
+        assert msg3.body.count("https://post.smzdm.com/p/xyz/") == 1
+        assert msg3.body.count("https://example.com/product") == 1
+        assert msg3.url == ""
 
 
 class TestTickScheduling:
@@ -821,7 +819,38 @@ class TestStockRules:
         assert "🚫" in helpers.PUSHED[0][1].title
         assert "全部售罄（3 个面额）" in helpers.PUSHED[0][1].title
 
-    async def test_briefing_row_for_stock_target(self, store, empty_target_store, rule_store):
+    async def test_alert_uses_source_labels(self, store, empty_target_store, rule_store, monkeypatch):
+        target = add_target(empty_target_store)
+        monkeypatch.setattr(helpers.FakeSource, "reference_label", "24h 开盘价")
+        rule_store.add(
+            Rule(id="r1", target_id=target["id"], name="涨", type="cross_above", threshold=1).as_dict()
+        )
+        helpers.FakeSource.quotes = [helpers.Quote(symbol="FAKE_GOLD", last=100, prev_close=95)]
+        engine = build_engine(store, empty_target_store, rule_store)
+        await engine.refresh_now(target["id"])
+        assert "较24h 开盘价 +5.26%" in helpers.PUSHED[0][1].body
+
+    async def test_alert_with_custom_stock_unit(self, store, empty_target_store, rule_store, monkeypatch):
+        target = self._add_stock_target(empty_target_store)
+        monkeypatch.setattr(helpers.FakeSource, "kind", "stock")
+        monkeypatch.setattr(helpers.FakeSource, "stock_unit", "档位")
+        rule_store.add(
+            Rule(id="r1", target_id=target["id"], name="补货提醒", type="stock_in", threshold=0).as_dict()
+        )
+        helpers.FakeSource.quotes = [
+            helpers.Quote(
+                symbol="FAKE_GOLD", last=2,
+                extra={"in_stock": True, "sku_total": 3, "items": [{"name": "演示档位"}]},
+            )
+        ]
+        engine = build_engine(store, empty_target_store, rule_store)
+        await engine.refresh_now(target["id"])
+        message = helpers.PUSHED[0][1]
+        assert "有货 2/3 个档位" in message.title
+        assert "有货档位：" in message.body
+
+    async def test_briefing_row_for_stock_target(self, store, empty_target_store, rule_store, monkeypatch):
+        monkeypatch.setattr(helpers.FakeSource, "category", "礼品卡库存")
         target = self._add_stock_target(empty_target_store)
         cfg = {
             "interval_seconds": 30,
@@ -833,5 +862,48 @@ class TestStockRules:
 
         assert len(helpers.PUSHED) == 1
         body = helpers.PUSHED[0][1].body
-        assert "售罄 0/3 个面额" in body
+        assert "【礼品卡库存】\nPockyt 苹果礼品卡  售罄 0/3" in body
         assert "0.00" not in body
+
+    async def test_mixed_briefing(self, store, empty_target_store, rule_store):
+        engine = build_engine(store, empty_target_store, rule_store)
+        for source, name, quote in [
+            ("pockyt", "礼品卡", self._stock_quote(True, 1)),
+            ("smzdm", "相机", helpers.Quote(symbol="cam", last=2000, unit="元", prev_close=2500)),
+            ("binance", "比特币", helpers.Quote(symbol="BTC", last=50250, unit="USDT", prev_close=50000)),
+            ("sina", "黄金", helpers.Quote(symbol="gold", last=789, unit="元/克")),
+        ]:
+            target = empty_target_store.add({"name": name, "source": source, "symbol": quote.symbol})
+            engine._set_status(target["id"], error=None, quote=quote)
+
+        result = await engine.send_briefing_now()
+        assert result["sent"] == 4 and len(helpers.PUSHED) == 1
+        msg = helpers.PUSHED[0][1]
+        assert msg.body.split("\n\n")[:-1] == [
+            "【礼品卡库存】\n礼品卡  有货 1/3\n🔗 https://shop.pockyt.io/goods/Apple%20Gift%20Card/all",
+            "【商品价格】\n相机  2,000.00 元  较原价 -20.00%",
+            "【加密货币】\n比特币  50,250.00 USDT  24h +0.50%",
+            "【市场行情】\n黄金  789.00 元/克",
+        ]
+        assert msg.body.endswith(" · 手动推送") and not msg.url
+        assert "[礼品卡](https://shop.pockyt.io/goods/Apple%20Gift%20Card/all)  有货 1/3" in msg.markdown
+        assert msg.markdown.count("https://") == 1 and "🔗" not in msg.markdown
+        assert "**加密货币**  \n比特币" in msg.markdown
+
+    async def test_group_from_source_or_target(self, store, empty_target_store, rule_store, monkeypatch):
+        engine = build_engine(store, empty_target_store, rule_store)
+        monkeypatch.setattr(helpers.FakeSource, "category", "新来源")
+        for name, group in [("A", ""), ("B_[1]", "自选"), ("C", "")]:
+            target = add_target(empty_target_store)
+            empty_target_store.update(target["id"], {"name": name, "briefing_group": group})
+            helpers.FakeSource.quotes = [helpers.Quote(symbol=name, last=1, extra={"url": "https://x.test/(p)"})]
+            await engine.refresh_now(target["id"])
+        await engine.send_briefing_now()
+        msg = helpers.PUSHED[0][1]
+        assert msg.body.count("【新来源】") == 1
+        assert msg.body.index("A  1.00") < msg.body.index("C  1.00") < msg.body.index("【自选】")
+        assert r"[B\_\[1\]](https://x.test/%28p%29)" in msg.markdown
+        monkeypatch.setattr(helpers.FakeSource, "category", "新分组")
+        await engine.send_briefing_now()
+        updated = helpers.PUSHED[1][1].body
+        assert "【新分组】" in updated and "【自选】" in updated and "【新来源】" not in updated

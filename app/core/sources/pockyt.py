@@ -148,6 +148,15 @@ def summarize_text(items: list[dict[str, Any]], available: list[dict[str, Any]])
 @register
 class PockytSource(SourceAdapter):
     name = "pockyt"
+    category = "礼品卡库存"
+    kind = "stock"
+    stock_unit = "面额"
+    symbol_label = "礼品卡品牌名"
+    hint = "填写完整品牌名。按有货面额数监控，可添加补货、售罄通知。"
+    extra_fields = (
+        {"key": "product_name", "label": "商品名筛选", "placeholder": "可选，匹配商品名中的文字"},
+        {"key": "region", "label": "地区", "placeholder": "可选，如 US"},
+    )
     description = "Pockyt Shop·礼品卡库存（symbol 填品牌名，有货数量为 0 即售罄）"
     homepage = "https://shop.pockyt.io"
     known_symbols: ClassVar[dict[str, str]] = {
@@ -202,7 +211,7 @@ class PockytSource(SourceAdapter):
         in_stock, available = stock_summary(items)
         display_name = brand or str(items[0].get("name") or "")
         extra_out: dict[str, Any] = {
-            "kind": "stock",
+            "kind": self.kind,
             "url": brand_url(brand),
             "brand": brand,
             "in_stock": in_stock,

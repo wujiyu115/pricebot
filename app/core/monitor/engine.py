@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections import defaultdict
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
+from urllib.parse import quote as url_quote
 
 from ...utils.logger import logger
 from ..notify.base import Message
@@ -26,6 +28,10 @@ from .rules import (
 from .store import Store
 from .stores import RuleStore, TargetStore
 from .trading_hours import should_poll
+
+
+def _markdown_text(text: str) -> str:
+    return re.sub(r"([\\`*_\[\]<>~!#])", r"\\\1", text)
 
 
 class MonitorEngine:
@@ -136,7 +142,7 @@ class MonitorEngine:
 
         try:
             source = source_cls(timeout=self.timeout)
-            quote = await source.fetch(symbol, target.get("extra") or {})
+            quote = await source.fetch_quote(symbol, target.get("extra") or {})
         except (SourceError, Exception) as exc:
             logger.warning(f"poll {source_name}:{symbol} failed: {exc}")
             prev = self._status.get(target_id) or {}
@@ -218,29 +224,24 @@ class MonitorEngine:
         """库存类标的：源在 extra 里打上 ``kind="stock"``，值为有货面额数。"""
         return bool(quote and isinstance(quote.extra, dict) and quote.extra.get("kind") == "stock")
 
-    def _brief_row(self, quote: Quote) -> str:
-        """简报里的一行。价格标的带单位/涨跌幅，库存标的显示有货面额数。"""
+    def _brief_row(self, quote: Quote, change_label: str) -> str:
+        """简报只列库存数，具体面额和售价保留在补货告警里。"""
         if self._is_stock_quote(quote):
-            extra = quote.extra or {}
-            summary = str(extra.get("summary") or "")
-            state = "有货" if extra.get("in_stock") else "售罄"
-            count = f"{int(quote.last or 0)}/{extra.get('sku_total') or '?'} 个面额"
-            line = f"{state} {count}"
-            return f"{line}（{summary}）" if summary and extra.get("in_stock") else line
-        unit = quote.unit or ""
-        change_str = ""
-        if quote.prev_close:
-            pct = (quote.last - quote.prev_close) / quote.prev_close * 100
-            change_str = f"（较昨收 {pct:+.2f}%）"
+            state = "有货" if quote.extra.get("in_stock") else "售罄"
+            return f"{state} {int(quote.last or 0)}/{quote.extra.get('sku_total') or '?'}"
         assert quote.last is not None
-        return f"{quote.last:.2f} {unit}{change_str}".rstrip()
+        price = f"{quote.last:,.2f} {quote.unit or ''}".rstrip()
+        if not quote.prev_close:
+            return price
+        pct = (quote.last - quote.prev_close) / quote.prev_close * 100
+        basis = f"{change_label} " if change_label else ""
+        return f"{price}  {basis}{pct:+.2f}%"
 
     async def _send_aggregated_briefing(
         self, now: float, interval_days: float, cfg: dict[str, Any], manual: bool = False
     ) -> dict:
-        rows: list[str] = []
+        sections: dict[str, list[tuple[str, str, str]]] = defaultdict(list)
         quoted = 0
-        click_url = ""
         targets = self._targets.list()
         for target in targets:
             entry = self._status.get(target["id"]) or {}
@@ -249,44 +250,52 @@ class MonitorEngine:
                 continue  # 无报价标的不逐条列出（非交易时段会很吵），尾部汇总一句
             quoted += 1
             name = target.get("name") or quote.name or quote.symbol
-            row = f"{name}：{self._brief_row(quote)}"
-            link = self._target_link(target, quote)
-            if link:
-                # 每个带链接的标的后附一行可点击链接；最后一个作为整条消息的跳转链接
-                rows.append(f"{row}\n🔗 {link}")
-                click_url = link
-            else:
-                rows.append(row)
+            source = get_source_class(target["source"])
+            section = target.get("briefing_group") or source.category
+            value = self._brief_row(quote, source.change_label)
+            sections[section].append((name, value, self._target_link(target, quote)))
 
-        if not rows:
+        if not quoted:
             logger.info("BRIEFING skipped: no target has a quote yet")
             return {"ok": False, "sent": 0, "detail": "所有标的均无报价，无需简报"}
 
         total = len(targets)
-        body_lines = list(rows)
-        if quoted < total:
-            body_lines.append(f"（另有 {total - quoted} 个标的暂无报价）")
+        body_lines = []
+        markdown_lines = []
+        for title, items in sections.items():
+            plain = [f"【{title}】"]
+            rich = [f"**{_markdown_text(title)}**"]
+            for name, value, link in items:
+                label = _markdown_text(name)
+                if link.startswith(("https://", "http://")):
+                    url = url_quote(link, safe=":/?#[]@!$&'*+,;=%")
+                    label = f"[{label}]({url})"
+                plain.append(f"{name}  {value}" + (f"\n🔗 {link}" if link else ""))
+                rich.append(f"{label}  {_markdown_text(value)}")
+            body_lines.append("\n".join(plain))
+            markdown_lines.append("  \n".join(rich))  # Markdown 需要两个尾随空格才能换行
         if manual:
             interval_str = "手动推送"
+        elif interval_days == 1:
+            interval_str = "每日简报"
         elif interval_days:
             interval_str = f"每 {interval_days:g} 天一次"
         else:
             interval_str = "每次轮询"
-        body_lines += [
-            "─────",
-            f"简报间隔：{interval_str}",
-            f"时间：{datetime.fromtimestamp(now).strftime('%Y-%m-%d %H:%M:%S')}",
-        ]
+        footer = f"{datetime.fromtimestamp(now):%Y-%m-%d %H:%M} · {interval_str}"
+        if quoted < total:
+            footer += f" · 另有 {total - quoted} 个标的暂无报价"
         channels = [str(c).strip() for c in (cfg.get("channels") or []) if str(c).strip()] or None
+        # 链接只跟随所属标的，整条简报没有唯一的跳转地址。
         message = Message(
             title=f"📊 价格简报 · {quoted} 个标的",
-            body="\n".join(body_lines),
+            body="\n\n".join([*body_lines, footer]),
+            markdown="\n\n".join([*markdown_lines, footer]),
             group="PriceBot",
             severity="info",
-            url=click_url,  # bark/ntfy 整条消息的跳转链接（最后一个有链接的标的）
         )
         results = await self._notifier.send(message, channels=channels)
-        summary = " / ".join(rows)
+        summary = "\n\n".join(body_lines)
         self._store.add_alert(
             ts=now,
             rule_id="briefing",
@@ -472,15 +481,15 @@ class MonitorEngine:
         name = target.get("name") or quote.name or quote.symbol
         if self._is_stock_quote(quote):
             return self._build_stock_message(rule, name, quote, now)
-        unit = quote.unit or "元/克"
+        unit = f" {quote.unit}" if quote.unit else ""
         change_str = ""
         if quote.prev_close:
             pct = (quote.last - quote.prev_close) / quote.prev_close * 100
-            change_str = f"（较昨收 {pct:+.2f}%）"
+            change_str = f"（较{quote.reference_label} {pct:+.2f}%）"
 
         title = f"{name} {rule_type_label(rule.type)}"
         lines = [
-            f"{name}：{quote.last:.2f} {unit}{change_str}",
+            f"{name}：{quote.last:.2f}{unit}{change_str}",
             f"规则：{rule.name}（{rule_type_label(rule.type)}",
         ]
         detail = describe_condition(rule, quote.last, history, now)
@@ -508,15 +517,16 @@ class MonitorEngine:
         total = extra.get("sku_total")
         count = int(quote.last or 0)
         total_str = str(total) if total is not None else "?"
+        stock_unit = extra.get("stock_unit") or "面额"
         if in_stock:
-            state = f"有货 {count}/{total_str} 个面额"
+            state = f"有货 {count}/{total_str} 个{stock_unit}"
         else:
-            state = f"全部售罄（{total_str} 个面额）"
+            state = f"全部售罄（{total_str} 个{stock_unit}）"
         title = f"{state}：{name}"
         lines = [f"{name}：{state}"]
         items = extra.get("items") or []
         if isinstance(items, list) and items:
-            lines.append("有货面额：")
+            lines.append(f"有货{stock_unit}：")
             for item in items[:10]:
                 if isinstance(item, dict):
                     label = str(item.get("name") or "")

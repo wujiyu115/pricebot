@@ -43,6 +43,10 @@ _UNITS: dict[str, str] = {
 @register
 class SinaFuturesSource(SourceAdapter):
     name = "sina_futures"
+    category = "市场行情"
+    reference_label = "昨结"
+    change_label = "较昨结"
+    hint = "主力连续合约填品种代码加 0，例如 SC0。"
     description = "新浪国内期货（上期所/大商所/郑商所/能源中心主力连续，实时价+涨跌幅）"
     homepage = "https://finance.sina.com.cn"
     known_symbols: ClassVar[dict[str, str]] = {

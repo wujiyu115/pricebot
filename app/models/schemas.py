@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
+
+BriefingGroup = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=24, pattern=r"^[^\p{C}\p{Zl}\p{Zp}【】]*$")
+]
 
 
 class TargetIn(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     source: str = Field(min_length=1)
     symbol: str = Field(min_length=1)
+    briefing_group: BriefingGroup = ""
     enabled: bool = True
     schedule: Literal["always", "sge", "cn_stock", "hk_stock", "us_stock", "cn_futures"] = "always"
     interval_seconds: int | None = Field(default=None, ge=5, le=86400)
@@ -21,6 +26,7 @@ class TargetPatch(BaseModel):
     name: str | None = None
     source: str | None = None
     symbol: str | None = None
+    briefing_group: BriefingGroup | None = None
     enabled: bool | None = None
     schedule: Literal["always", "sge", "cn_stock", "hk_stock", "us_stock", "cn_futures"] | None = None
     interval_seconds: int | None = Field(default=None, ge=5, le=86400)

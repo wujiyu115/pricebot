@@ -35,18 +35,9 @@ class BarkNotifier(Notifier):
 
         server = str(config.get("server") or "https://api.day.app").rstrip("/")
         group = str(config.get("group") or message.group or "PriceBot")
-        params: dict[str, str] = {"group": group}
         sound = str(config.get("sound") or "").strip()
-        if sound:
-            params["sound"] = sound
         icon = str(config.get("icon") or "").strip()
-        if icon:
-            params["icon"] = icon
         level = str(config.get("level") or "").strip()
-        if level:
-            params["level"] = level
-        if message.url:
-            params["url"] = message.url
 
         payload: dict[str, str] = {
             "device_key": "",  # 每个设备单独填
@@ -63,8 +54,9 @@ class BarkNotifier(Notifier):
         if message.url:
             payload["url"] = message.url
 
-        # Bark 官方 POST JSON 接口：支持任意长度正文（GET 路径式 API 会把长多行
-        # 正文编进 URL，聚合简报等长消息直接 404，2026-12 实测踩坑）
+        # 新客户端优先展示 markdown。保留旧版正文，双份内容接近 APNs 4 KB 上限时只发纯文本。
+        if message.markdown and len((message.title + message.body + message.markdown).encode()) <= 3500:
+            payload["markdown"] = message.markdown
         failures: list[str] = []
         async with httpx.AsyncClient(timeout=10.0) as client:
             for key in keys:

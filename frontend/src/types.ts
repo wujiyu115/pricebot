@@ -10,6 +10,7 @@ export interface Quote {
     high: number | null
     low: number | null
     prev_close: number | null
+    reference_label?: string
     volume: number | null
     turnover: number | null
     time: string
@@ -23,6 +24,7 @@ export interface Target {
     name: string
     source: string
     symbol: string
+    briefing_group?: string
     enabled: boolean
     schedule?: "always" | "sge" | "cn_stock" | "hk_stock" | "us_stock" | "cn_futures"
     interval_seconds?: number | null
@@ -35,8 +37,25 @@ export interface Target {
     }
 }
 
+export type SourceField = {
+    key: string
+    label: string
+    type?: "url" | "number"
+    required?: boolean
+    placeholder?: string
+    min?: number
+    default?: string | number
+    options?: Record<string, string>
+}
+
 export interface SourceInfo {
     name: string
+    category: string
+    kind: "price" | "stock"
+    symbol_label: string
+    hint: string
+    extra_fields: SourceField[]
+    searchable: boolean
     description: string
     homepage: string
     known_symbols: Record<string, string>
@@ -71,6 +90,8 @@ export interface RuleTypeMeta {
     value: RuleType
     label: string
     hint: string
+    edge?: boolean
+    window?: boolean
 }
 
 export interface ChannelMeta {

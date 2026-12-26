@@ -48,8 +48,32 @@ class TestTargetsAPI:
     def test_sources_listed(self, client):
         resp = client.get("/api/targets/sources")
         assert resp.status_code == 200
-        names = {s["name"] for s in resp.json()["sources"]}
-        assert {"sina", "sge_daily", "generic_http", "fake_test"} <= names
+        payload = resp.json()
+        sources = {s["name"]: s for s in payload["sources"]}
+        assert payload["default_source"] == "sina"
+        assert sources["pockyt"]["kind"] == "stock" and sources["pockyt"]["stock_unit"] == "面额"
+        assert sources["sina_stock"]["searchable"] and not sources["sina"]["searchable"]
+        assert {f["key"] for f in sources["generic_http"]["extra_fields"]} == {"url", "json_path", "regex"}
+        assert sources["binance"]["reference_label"] == "24h 开盘价"
+        assert sources["sina_futures"]["symbol_label"] == "代码"
+        categories = {name: s["category"] for name, s in sources.items()}
+        assert categories["sina"] == categories["sge_daily"] == "市场行情"
+        assert categories["seagm"] == categories["pockyt"] == "礼品卡库存"
+        assert categories["smzdm"] == categories["manmanbuy"] == "商品价格"
+        assert categories["binance"] == "加密货币"
+        assert categories["generic_http"] == categories["fake_test"] == "其他"
+
+    def test_target_briefing_group(self, client):
+        data = {"name": "新链接", "source": "generic_http", "symbol": "X", "enabled": False}
+        data["extra"] = {"url": "https://example.com/p", "link_url": "https://example.com"}
+        resp = client.post("/api/targets", json={**data, "briefing_group": "  自选  "})
+        target = resp.json()["target"]
+        assert target["briefing_group"] == "自选"
+        path = f"/api/targets/{target['id']}"
+        for invalid in ["新\n分组", "【假标题】", "x" * 25]:
+            assert client.patch(path, json={"briefing_group": invalid}).status_code == 422
+        updated = client.patch(path, json={"briefing_group": ""}).json()["target"]
+        assert not updated["briefing_group"] and updated["extra"] == data["extra"]
 
     def test_crud_roundtrip(self, client):
         resp = client.post(
@@ -70,20 +94,21 @@ class TestTargetsAPI:
 
     def test_search_endpoint(self, client, monkeypatch):
         """名称搜索端点：透传 search_stocks 结果；空 q 返回 422；上游异常返回 502。"""
-        import app.core.search as search_mod
-        import app.server.routers.targets as targets_mod
+        from app.core.sources.sina_stock import SinaStockSource
 
         async def fake_search(q: str, timeout: float = 5.0):
             assert q == "腾讯"
             return [
-                {"source": "sina_stock", "symbol": "hk00700", "name": "腾讯控股", "market": "hk", "kind": "stock"}
+                {"source": "sina_stock", "symbol": "hk00700", "name": "腾讯控股",
+                 "market": "hk", "kind": "stock"}
             ]
 
-        monkeypatch.setattr(targets_mod, "search_stocks", fake_search)
+        monkeypatch.setattr(SinaStockSource, "search", staticmethod(fake_search))
         resp = client.get("/api/targets/search", params={"q": "腾讯"})
         assert resp.status_code == 200
         body = resp.json()
         assert body["results"][0]["symbol"] == "hk00700"
+        assert client.get("/api/targets/search", params={"q": "x", "source": "binance"}).status_code == 422
 
         assert client.get("/api/targets/search").status_code == 422
         assert client.get("/api/targets/search", params={"q": "  "}).status_code == 422
@@ -91,10 +116,9 @@ class TestTargetsAPI:
         async def boom(q: str, timeout: float = 5.0):
             raise RuntimeError("upstream down")
 
-        monkeypatch.setattr(targets_mod, "search_stocks", boom)
+        monkeypatch.setattr(SinaStockSource, "search", staticmethod(boom))
         resp = client.get("/api/targets/search", params={"q": "x"})
         assert resp.status_code == 502
-        monkeypatch.setattr(search_mod, "search_stocks", search_mod.search_stocks)  # 还原（防御）
 
     def test_invalid_source_rejected(self, client):
         resp = client.post(
@@ -125,6 +149,18 @@ class TestTargetsAPI:
         assert resp.status_code == 200
         assert resp.json()["target"]["extra"] == {"url": "https://example.com/p", "json_path": "data.price"}
         assert client.delete(f"/api/targets/{target['id']}").status_code == 200
+
+    def test_verify_uses_source_metadata(self, client, monkeypatch):
+        monkeypatch.setattr(helpers.FakeSource, "kind", "stock")
+        monkeypatch.setattr(helpers.FakeSource, "stock_unit", "档位")
+        helpers.FakeSource.quotes = [helpers.Quote(symbol="FAKE_GOLD", name="测试库存", last=2.0)]
+        resp = client.post(
+            "/api/targets/verify", json={"source": "fake_test", "symbol": "FAKE_GOLD"}
+        )
+        assert resp.status_code == 200
+        quote = resp.json()["quote"]
+        assert quote["extra"]["kind"] == "stock" and quote["extra"]["stock_unit"] == "档位"
+        assert quote["reference_label"] == "昨收"
 
     def test_refresh_unknown_target(self, client):
         assert client.post("/api/targets/zzz/refresh").status_code == 404

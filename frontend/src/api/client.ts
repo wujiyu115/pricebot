@@ -55,7 +55,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 // ---------------------------------------------------------------- targets
 export const api = {
     listTargets: () => request<{ targets: Target[] }>("/targets").then((r) => r.targets),
-    listSources: () => request<{ sources: SourceInfo[] }>("/targets/sources").then((r) => r.sources),
+    listSources: () =>
+        request<{ sources: SourceInfo[]; default_source: string }>("/targets/sources"),
     createTarget: (data: Partial<Target>) => request<{ target: Target }>("/targets", {
         method: "POST",
         body: JSON.stringify(data),
@@ -66,13 +67,16 @@ export const api = {
     }).then((r) => r.target),
     deleteTarget: (id: string) => request<{ ok: boolean }>(`/targets/${id}`, { method: "DELETE" }),
     verifySymbol: (data: { source: string; symbol: string; extra?: Record<string, unknown> }) =>
-        request<{ ok: boolean; quote: { name: string; last: number; prev_close: number | null; unit: string; time: string } }>(
+        request<{ ok: boolean; quote: {
+            name: string; last: number; prev_close: number | null; reference_label?: string
+            unit: string; time: string; extra?: Record<string, unknown>
+        } }>(
             "/targets/verify",
             { method: "POST", body: JSON.stringify(data) },
         ),
-    searchTargets: (q: string) =>
-        request<{ results: Array<{ source: string; symbol: string; name: string; market: string; kind: string }> }>(
-            `/targets/search?q=${encodeURIComponent(q)}`,
+    searchTargets: (q: string, source: string) =>
+        request<{ results: Array<{ source: string; symbol: string; name: string; label?: string }> }>(
+            `/targets/search?q=${encodeURIComponent(q)}&source=${encodeURIComponent(source)}`,
         ).then((r) => r.results),
     refreshTarget: (id: string) =>
         request<{ ok: boolean; quote: object | null; last_error: string | null }>(

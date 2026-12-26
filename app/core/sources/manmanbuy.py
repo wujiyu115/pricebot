@@ -164,6 +164,21 @@ def prev_close_from(points: list[tuple[date, float, str]]) -> tuple[float | None
 @register
 class ManmanbuySource(SourceAdapter):
     name = "manmanbuy"
+    category = "商品价格"
+    symbol_label = "商品链接或慢慢买 ID"
+    reference_label = "上次记录价"
+    change_label = "较前价"
+    hint = "支持已收录的商品，显示当前价、区间最高最低价和历史低价。"
+    extra_fields = (
+        {
+            "key": "price_field", "label": "价格口径", "default": "price",
+            "options": {"price": "商品标价", "final": "到手价（含满减/券）"},
+        },
+        {
+            "key": "window_days", "label": "区间统计窗口（天）", "type": "number",
+            "min": 0, "default": _DEFAULT_WINDOW_DAYS, "placeholder": "0 表示全部历史",
+        },
+    )
     description = "慢慢买·商品历史价格（symbol 填商品链接，返回当前价/历史最低/日线曲线）"
     homepage = "https://www.manmanbuy.com"
     known_symbols: ClassVar[dict[str, str]] = {

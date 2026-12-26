@@ -26,6 +26,7 @@ _HEADERS = {
 @register
 class SinaSource(SourceAdapter):
     name = "sina"
+    category = "市场行情"
     description = "新浪财经行情（上金所现货/延期实时报价，含买卖盘）"
     homepage = "https://finance.sina.com.cn"
     known_symbols: ClassVar[dict[str, str]] = {

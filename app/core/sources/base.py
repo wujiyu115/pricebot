@@ -15,9 +15,10 @@ from __future__ import annotations
 
 import re
 from abc import ABC, abstractmethod
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, ClassVar, TypeVar
+from typing import Any, ClassVar, Literal, TypeVar
 
 
 @dataclass
@@ -38,6 +39,7 @@ class Quote:
     time: str = ""
     unit: str = ""  # 元/克（贵金属）、元（股票）、点（指数）
     extra: dict[str, Any] = field(default_factory=dict)
+    reference_label: str = "昨收"
 
     def as_dict(self) -> dict[str, Any]:
         """API 序列化。含 ``extra``（源附加信息：smzdm 的商城/到手价、
@@ -56,6 +58,7 @@ class Quote:
             "high": self.high,
             "low": self.low,
             "prev_close": self.prev_close,
+            "reference_label": self.reference_label,
             "volume": self.volume,
             "turnover": self.turnover,
             "time": self.time,
@@ -73,6 +76,17 @@ class SourceAdapter(ABC):
 
     #: registry name, referenced by targets ("source": "<name>")
     name: ClassVar[str] = ""
+    #: 简报默认分组，同名归为一组；标的可单独覆盖
+    category: ClassVar[str] = "其他"
+    #: 数据语义独立于简报分组，改组不会改变显示或规则类型。
+    kind: ClassVar[Literal["price", "stock"]] = "price"
+    stock_unit: ClassVar[str] = "规格"
+    reference_label: ClassVar[str] = "昨收"
+    change_label: ClassVar[str] = ""
+    symbol_label: ClassVar[str] = "代码"
+    hint: ClassVar[str] = ""
+    extra_fields: ClassVar[tuple[dict[str, Any], ...]] = ()
+    search: ClassVar[Callable[..., Awaitable[list[dict]]] | None] = None
     #: human description shown in the UI
     description: ClassVar[str] = ""
     #: optional URL template / docs shown in the UI
@@ -82,6 +96,14 @@ class SourceAdapter(ABC):
 
     def __init__(self, timeout: float = 10.0) -> None:
         self.timeout = timeout
+
+    async def fetch_quote(self, symbol: str, extra: dict[str, Any]) -> Quote:
+        """轮询和手动验证共用同一份展示信息。"""
+        quote = await self.fetch(symbol, extra)
+        quote.reference_label = self.reference_label
+        if self.kind == "stock":
+            quote.extra.update(kind=self.kind, stock_unit=self.stock_unit)
+        return quote
 
     @abstractmethod
     async def fetch(self, symbol: str, extra: dict[str, Any] | None = None) -> Quote:
@@ -112,6 +134,14 @@ def list_sources() -> list[dict[str, Any]]:
     return [
         {
             "name": cls.name,
+            "category": cls.category,
+            "kind": cls.kind,
+            "stock_unit": cls.stock_unit,
+            "reference_label": cls.reference_label,
+            "symbol_label": cls.symbol_label,
+            "hint": cls.hint,
+            "extra_fields": cls.extra_fields,
+            "searchable": cls.search is not None,
             "description": cls.description,
             "homepage": cls.homepage,
             "known_symbols": cls.known_symbols,
