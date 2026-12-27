@@ -32,6 +32,8 @@ def test_codex_only():
         {**DONE, "tool": "claude-code"},
         {**DONE, "tool": "antigravity"},
         {**EVENT, "scope": "Plus 和 Pro 用户"},
+        {**EVENT, "scope": "Pro 用户"},
+        {**EVENT, "scope": "Plus 用户", "type": "reset_card"},
         {**EVENT, "announcedAt": (NOW - timedelta(days=8)).isoformat()},
         {**EVENT, "stage": "cancelled"},
         *[{**DONE, "type": name} for name in ("policy", "reset_card", "credit_grant")],
@@ -97,6 +99,34 @@ async def test_poll_and_persist(tmp_path, monkeypatch):
         assert sum("已重置" in alert["message"] for alert in alerts) == 1
 
 
+async def test_plus_scope_rechecks_old_etag_once(tmp_path, monkeypatch):
+    event_id = "2136995950824673692-2"
+    plus = {**EVENT, "id": event_id, "scope": "Plus 用户", "summary": "Plus 用户额度即将重置"}
+    path = tmp_path / "codex_reset.json"
+    path.write_text(json.dumps({"started": NOW.timestamp() - 3600, "etag": '"same"',
+                                "sent": {DONE["id"]: {"bark": "completed"}}}))
+    titles = []
+    headers = []
+
+    async def send(self, message, channels):
+        assert channels == ["bark"] and message.url.endswith(f"/{event_id}/")
+        titles.append(message.title)
+        return [SendResult("bark", True)]
+
+    def respond(request):
+        headers.append(request.headers.get("If-None-Match"))
+        return httpx.Response(200, json={"events": [DONE, plus]}, headers={"ETag": '"same"'})
+
+    monkeypatch.setattr(NotificationManager, "send", send)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        for phase in ("scheduled", "rolling_out", "completed", "completed"):
+            plus.update(stage=phase, completedAt=NOW.isoformat())
+            await check(client, tmp_path, {"bark": {"enabled": True}})
+    assert headers == [None, '"same"', '"same"', '"same"']
+    assert titles == ["Codex Plus 重置预告", "Codex Plus 重置已完成"]
+    assert json.loads(path.read_text())["sent"][event_id] == {"bark": "completed"}
+
+
 async def test_event_monitor_heartbeat(tmp_path):
     state = tmp_path / "codex_reset.json"
     state.write_text(json.dumps({"sent": {}, "etag": "test"}))
@@ -106,7 +136,7 @@ async def test_event_monitor_heartbeat(tmp_path):
     async with httpx.AsyncClient(transport=transport) as client:
         await run(client, tmp_path, NOTIFY)
         monitor = json.loads(path.read_text())
-        assert monitor["id"] == "codex" and monitor["name"] == "Codex 总重置"
+        assert monitor["id"] == "codex" and monitor["name"] == "Codex 总重置及 Plus 重置"
         assert monitor["status"] == "正常" and monitor["last_check"] >= NOW.timestamp()
         assert monitor["interval_seconds"] == 300
         status = 429

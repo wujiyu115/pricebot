@@ -114,9 +114,9 @@ docker run -d --name pricebot -p 6106:6106 \
 A股代码规则：`sh`/`sz`/`bj` + 6 位数字；指数 `sh000xxx`/`sz399xxx`（单位:点）。涨跌幅按昨收自动计算。
 期货代码规则：品种 + 0（主力连续），如 `SC0`/`RB0`/`CU0`/`HC0`/`J0`/`M0`/`TA0`/`AU0`/`AG0`；涨跌幅按昨结算计算；单位按品种映射（原油=元/桶、金=元/克、银=元/千克、其余=元/吨，可用标的 extra.unit 覆盖）。
 
-## Codex 总重置提醒
+## Codex 总重置及 Plus 重置提醒
 
-Unraid 的 User Scripts 任务 `PriceBot-Codex` 每 5 分钟查询一次 [AI Reset Alert](https://airesetalert.com/) 的 `/api/events`。只关注 Codex 面向所有付费用户或所有用户的额度重置。首次运行跳过历史完成记录。预告和发放中合并提醒一次，网站标记完成时再提醒一次。
+Unraid 的 User Scripts 任务 `PriceBot-Codex` 每 5 分钟查询一次 [AI Reset Alert](https://airesetalert.com/) 的 `/api/events`。关注 Codex 面向所有付费用户、所有用户或 Plus 用户的额度重置。仅限 Plus 的通知单独标明「Plus 重置」，不推送重置卡和额度政策。首次运行跳过历史完成记录，监控范围变化时会重新检查当前预告并保留已有去重记录。预告和发放中合并提醒一次，网站标记完成时再提醒一次。
 
 任务复用 PriceBot 已启用的 Bark 和 ntfy。脚本首次运行后，「监控标的」顶部的「事件监控」显示最近检查时间和状态，可点击「查看告警历史」筛选 Codex 通知。任务仍在 Unraid 的 User Scripts 暂停或恢复，不参与价格简报。每次检查（含 304）都会更新 `data/event_monitors/codex.json`，超过两个检查周期未更新时显示「检查超时」。`/app/data/codex_reset.json` 保存事件编号、各渠道进度和 ETag，清空告警记录不会重发。更新脚本时，将 `scripts/codex_reset.py` 复制到 NAS 的 PriceBot 应用数据目录下的 `scripts/`，保留现有状态文件。
 

@@ -21,6 +21,7 @@ from app.utils.logger import logger
 
 SITE = "https://airesetalert.com"
 CHANNELS = ("bark", "ntfy")
+SCOPES = {"所有付费用户": "总重置", "所有用户": "总重置", "Plus 用户": "Plus 重置"}
 STAGES = {"scheduled": "预告", "rolling_out": "发放中", "completed": "已完成"}
 
 
@@ -31,7 +32,8 @@ def resets(events: list, now: datetime) -> Iterator[tuple[str, str, datetime, Me
         if event["tool"] != "codex" or event["type"] != "usage_reset":
             continue
         # 全体付费用户的预告也可能标记为 global=false。
-        if event["scope"] not in ("所有付费用户", "所有用户"):
+        label = SCOPES.get(event["scope"])
+        if not label:
             continue
         stage = event["stage"]
         if stage not in STAGES:
@@ -49,7 +51,7 @@ def resets(events: list, now: datetime) -> Iterator[tuple[str, str, datetime, Me
         beijing = when.astimezone(timezone(timedelta(hours=8)))
         action = "完成" if done else "公布"
         message = Message(
-            title=f"Codex 总重置{STAGES[stage]}",
+            title=f"Codex {label}{STAGES[stage]}",
             body=f"{event['summary']}\nAI Reset Alert · {action}于北京时间 {beijing:%m月%d日 %H:%M}",
             url=f"{SITE}/reset/{event_id}/",
         )
@@ -71,7 +73,11 @@ async def check(client: httpx.AsyncClient, data: Path, notify: dict) -> str:
         state = json.loads(path.read_text(encoding="utf-8"))
     else:
         state = {"started": datetime.now(timezone.utc).timestamp(), "sent": {}}
+    # 范围扩大时即使上游未更新，也要重新匹配当前预告。
     etag = state.pop("etag", None)
+    if state.get("scopes") != sorted(SCOPES):
+        etag = None
+        state["scopes"] = sorted(SCOPES)
     response = await client.get(f"{SITE}/api/events", headers={"If-None-Match": etag} if etag else {})
     if response.status_code == 304:
         print("AI Reset Alert 未更新 (304)")
@@ -80,7 +86,7 @@ async def check(client: httpx.AsyncClient, data: Path, notify: dict) -> str:
     now = datetime.now(timezone.utc)
     events = list(resets(response.json()["events"], now))
     if not events:
-        raise ValueError("AI Reset Alert 未返回 Codex 总重置记录")
+        raise ValueError("AI Reset Alert 未返回 Codex 重置记录")
     notifier = NotificationManager(lambda: notify)
     failed = False
     for event_id, phase, when, message in events:
@@ -118,7 +124,7 @@ async def check(client: httpx.AsyncClient, data: Path, notify: dict) -> str:
     if not failed:
         state["etag"] = response.headers.get("etag")
     save(path, state)
-    print(f"已检查 {len(events)} 条 Codex 总重置记录")
+    print(f"已检查 {len(events)} 条 Codex 重置记录")
     return "推送失败，等待重试" if failed else "正常"
 
 
@@ -131,7 +137,7 @@ async def run(client: httpx.AsyncClient, data: Path, notify: dict) -> None:
         directory = data / "event_monitors"
         directory.mkdir(exist_ok=True)
         save(directory / "codex.json", {
-            "id": "codex", "name": "Codex 总重置", "source": "AI Reset Alert",
+            "id": "codex", "name": "Codex 总重置及 Plus 重置", "source": "AI Reset Alert",
             "interval_seconds": 300, "last_check": datetime.now(timezone.utc).timestamp(),
             "status": status,
         })
