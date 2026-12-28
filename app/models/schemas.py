@@ -11,6 +11,10 @@ BriefingGroup = Annotated[
 ]
 
 
+class EventToggle(BaseModel):
+    enabled: bool = Field(strict=True)
+
+
 class EventMonitor(BaseModel):
     id: str = Field(pattern=r"^[a-zA-Z0-9_-]+$")
     name: str = Field(min_length=1, max_length=64)

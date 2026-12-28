@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException
 
 from ...core.sources import SourceError, get_source_class, list_source_names, list_sources
-from ...models.schemas import EventMonitor, TargetIn, TargetPatch, VerifyIn
+from ...models.schemas import EventMonitor, EventToggle, TargetIn, TargetPatch, VerifyIn
 from ...utils.logger import logger
 from ..deps import get_services, not_found, to_thread
 
@@ -38,8 +38,21 @@ async def list_targets(services=Depends(get_services)):
         view = status_by_id.get(target["id"]) or {}
         status_keys = ("last_poll", "last_error", "error_count", "quote")
         out.append({**target, "_status": {k: view.get(k) for k in status_keys}})
-    events = await to_thread(_event_monitors, services.target_store.path.parent / "event_monitors")
+    external = await to_thread(_event_monitors, services.target_store.path.parent / "event_monitors")
+    events = [monitor.snapshot() for monitor in services.event_monitors.values()]
+    events.extend(m for m in external if m.id not in services.event_monitors)
     return {"targets": out, "event_monitors": events}
+
+
+@router.patch("/events/{event_id}")
+async def toggle_event(event_id: str, payload: EventToggle, services=Depends(get_services)):
+    monitor = services.event_monitors.get(event_id)
+    if monitor is None:
+        raise not_found("event", event_id)
+    if monitor.enabled != payload.enabled:
+        services.config_manager.apply_user_patch({"event_monitors": {event_id: payload.enabled}})
+        await services.sync_event_monitors()
+    return {"monitor": monitor.snapshot()}
 
 
 @router.get("/sources")

@@ -428,6 +428,15 @@ export function TargetsPage() {
         onError: (err) => toast.error(err.message),
     })
 
+    const eventToggle = useMutation({
+        mutationFn: api.toggleEvent,
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ["settings"] })
+            return queryClient.invalidateQueries({ queryKey: ["targets"] })
+        },
+        onError: (err) => toast.error(err.message),
+    })
+
     const toggleMutation = useMutation({
         mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => api.updateTarget(id, { enabled }),
         onSuccess: () => {
@@ -469,21 +478,32 @@ export function TargetsPage() {
                             <div className="flex flex-wrap items-center gap-2">
                                 <Badge variant="outline">事件监控</Badge>
                                 <span className="font-medium">{monitor.name}</span>
-                                <span className={monitor.status === "正常" ? "text-sm text-green-600" : "text-sm text-amber-600"}>
+                                <span className={monitor.enabled === false ? "text-sm text-muted-foreground" : monitor.status === "正常" ? "text-sm text-green-600" : "text-sm text-amber-600"}>
                                     {monitor.status}
                                 </span>
                             </div>
                             <div className="text-xs text-muted-foreground">
                                 {monitor.source} · 每 {monitor.interval_seconds % 60 === 0
-                                    ? `${monitor.interval_seconds / 60} 分钟` : `${monitor.interval_seconds} 秒`} · 外部定时任务
+                                    ? `${monitor.interval_seconds / 60} 分钟` : `${monitor.interval_seconds} 秒`}
+                                {monitor.enabled === undefined && " · 外部定时任务"}
                             </div>
                             <div className="text-xs text-muted-foreground">
-                                最近检查 {new Date(monitor.last_check * 1000).toLocaleString("zh-CN", { hour12: false })}
+                                {monitor.last_check ? `最近检查 ${new Date(monitor.last_check * 1000).toLocaleString("zh-CN", { hour12: false })}` : "尚未检查"}
                             </div>
                         </div>
-                        <Link className="text-sm text-primary hover:underline" to={`/alerts?target_id=${monitor.id}`}>
-                            查看告警历史
-                        </Link>
+                        <div className="flex w-full items-center justify-between gap-4 sm:w-auto">
+                            <Link className="text-sm text-primary hover:underline" to={`/alerts?target_id=${monitor.id}`}>
+                                查看告警历史
+                            </Link>
+                            {monitor.enabled !== undefined && (
+                                <Switch
+                                    aria-label={`启用${monitor.name}`}
+                                    checked={monitor.enabled}
+                                    disabled={eventToggle.isPending}
+                                    onCheckedChange={(enabled) => eventToggle.mutate({ id: monitor.id, enabled })}
+                                />
+                            )}
+                        </div>
                     </CardContent>
                 </Card>
             ))}

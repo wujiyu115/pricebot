@@ -1,5 +1,6 @@
 {
   "language": "Chinese",
+  "event_monitors": {},
   "monitor": {
     "interval_seconds": 30,
     "source_timeout_seconds": 10,

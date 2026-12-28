@@ -56,6 +56,11 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 // ---------------------------------------------------------------- targets
 export const api = {
     listTargets: () => request<{ targets: Target[]; event_monitors: EventMonitor[] }>("/targets"),
+    toggleEvent: ({ id, enabled }: { id: string; enabled: boolean }) =>
+        request<{ monitor: EventMonitor }>(`/targets/events/${encodeURIComponent(id)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ enabled }),
+        }),
     listSources: () =>
         request<{ sources: SourceInfo[]; default_source: string }>("/targets/sources"),
     createTarget: (data: Partial<Target>) => request<{ target: Target }>("/targets", {

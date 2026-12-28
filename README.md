@@ -116,17 +116,17 @@ A股代码规则：`sh`/`sz`/`bj` + 6 位数字；指数 `sh000xxx`/`sz399xxx`�
 
 ## Codex 总重置及 Plus 重置提醒
 
-Unraid 的 User Scripts 任务 `PriceBot-Codex` 每 5 分钟查询一次 [AI Reset Alert](https://airesetalert.com/) 的 `/api/events`。关注 Codex 面向所有付费用户、所有用户或 Plus 用户的额度重置。仅限 Plus 的通知单独标明「Plus 重置」，不推送重置卡和额度政策。首次运行跳过历史完成记录，监控范围变化时会重新检查当前预告并保留已有去重记录。预告和发放中合并提醒一次，网站标记完成时再提醒一次。
+在「监控标的」顶部的「事件监控」中打开开关后，PriceBot 每 5 分钟查询一次 [AI Reset Alert](https://airesetalert.com/) 的 `/api/events`。关注 Codex 面向所有付费用户、所有用户或 Plus 用户的额度重置。仅限 Plus 的通知单独标明「Plus 重置」，不推送重置卡和额度政策。首次运行跳过历史完成记录，监控范围变化时会重新检查当前预告并保留已有去重记录。预告和发放中合并提醒一次，网站标记完成时再提醒一次。
 
-任务复用 PriceBot 已启用的 Bark 和 ntfy。脚本首次运行后，「监控标的」顶部的「事件监控」显示最近检查时间和状态，可点击「查看告警历史」筛选 Codex 通知。任务仍在 Unraid 的 User Scripts 暂停或恢复，不参与价格简报。每次检查（含 304）都会更新 `data/event_monitors/codex.json`，超过两个检查周期未更新时显示「检查超时」。`/app/data/codex_reset.json` 保存事件编号、各渠道进度和 ETag，清空告警记录不会重发。更新脚本时，将 `scripts/codex_reset.py` 复制到 NAS 的 PriceBot 应用数据目录下的 `scripts/`，保留现有状态文件。
+通知使用已启用的 Bark 和 ntfy。开关默认关闭，保存在 `user_settings.json` 的 `event_monitors.codex`。页面显示最近检查时间、状态和「查看告警历史」入口。迁移旧版时先停用 Unraid 的 `PriceBot-Codex` 定时任务，保留 `data/codex_reset.json` 和 `data/pricebot.db`，再在网页开启内部监控。无需额外挂载脚本。清空告警历史不会重置去重进度。
 
-```bash
-#!/bin/bash
-#arrayStarted=true
-#clearLog=true
-exec /usr/bin/flock -n /run/pricebot-codex.lock /usr/bin/docker exec -i -w /app pricebot python - \
-  < /mnt/user/appdata/pricebot/scripts/codex_reset.py
-```
+### 新增事件源
+
+1. 在 `app/core/events/` 下实现 `EventSource`，声明唯一 `id`、`name`、`source`、`url` 和轮询间隔 `interval_seconds`。默认 GET 支持 ETag，需要其他请求方式可覆盖 `fetch`。
+2. `parse(response, now)` 返回 `Event` 列表，每条提供稳定编号和 `Message`。单阶段沿用 `new`，多阶段按先后声明 `phases`。带时区的 `occurred_at` 用于跳过首次启用前的历史事件，仍有效的预告可留空。过滤条件变化时更新 `revision`，让下次轮询重新检查已有内容。
+3. 在 `app/core/events/__init__.py` 的 `EVENT_SOURCES` 注册实例，重启后到「监控标的」开启。可用 `channels` 限定通知渠道，默认使用全部已启用渠道。
+
+每个源独立轮询，按事件编号、阶段和渠道去重，发送失败的渠道在下一次获取同一事件时重试。状态存放在 `data/<rule_id>.json`，默认 `rule_id` 为 `event_<id>`。事件不写入价格历史，也不参加价格简报。
 
 ## 项目结构
 

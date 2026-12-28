@@ -8,7 +8,9 @@ from pathlib import Path
 from typing import Any
 
 from ..core.config.settings import ConfigManager
+from ..core.events import EVENT_SOURCES
 from ..core.monitor.engine import MonitorEngine
+from ..core.monitor.events import EventMonitor
 from ..core.monitor.services import BackgroundLoop
 from ..core.monitor.store import Store
 from ..core.monitor.stores import RuleStore, TargetStore
@@ -44,6 +46,13 @@ class AppServices:
             notifier=self.notifier,
             monitor_config_getter=lambda: self.config_manager.user_config.get("monitor", {}),
         )
+        self.event_monitors = {
+            source.id: EventMonitor(source, self.config_manager, self.store, self.notifier)
+            for source in EVENT_SOURCES
+        }
+        rule_ids = {source.rule_id for source in EVENT_SOURCES}
+        if len(self.event_monitors) != len(EVENT_SOURCES) or len(rule_ids) != len(EVENT_SOURCES):
+            raise ValueError("Duplicate event source id or rule_id")
         self.loop_service = BackgroundLoop()
 
     # ------------------------------------------------------------------ async
@@ -55,9 +64,19 @@ class AppServices:
         future = asyncio.run_coroutine_threadsafe(coro, loop)
         return await asyncio.wrap_future(future)
 
+    async def sync_event_monitors(self) -> None:
+        for monitor in self.event_monitors.values():
+            if monitor.enabled != monitor.active:
+                await self.run_bg(monitor.wake())
+
     # ---------------------------------------------------------------- lifecycle
+    async def _run(self) -> None:
+        await asyncio.gather(
+            self.engine.run_forever(), *(m.run_forever() for m in self.event_monitors.values())
+        )
+
     def start(self) -> None:
-        self.loop_service.start(self.engine.run_forever, name="pricebot-monitor")
+        self.loop_service.start(self._run, name="pricebot-monitor")
         logger.info("AppServices started")
 
     def stop(self) -> None:

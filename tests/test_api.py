@@ -49,7 +49,8 @@ class TestTargetsAPI:
 
     def test_event_monitors(self, client, tmp_path):
         initial = client.get("/api/targets").json()
-        assert initial["event_monitors"] == []
+        [codex] = initial["event_monitors"]
+        assert codex["id"] == "codex" and not codex["enabled"] and codex["last_check"] is None
         directory = tmp_path / "data" / "event_monitors"
         directory.mkdir()
         (directory / "bad.json").write_text("{}")
@@ -60,11 +61,20 @@ class TestTargetsAPI:
         path = directory / "demo.json"
         path.write_text(json.dumps({**monitor, "etag": "private"}))
         response = client.get("/api/targets").json()
-        assert response["event_monitors"] == [monitor]
+        assert response["event_monitors"] == [codex, monitor]
         assert [t["id"] for t in response["targets"]] == [t["id"] for t in initial["targets"]]
         monitor["last_check"] -= 601
         path.write_text(json.dumps(monitor))
-        assert client.get("/api/targets").json()["event_monitors"][0]["status"] == "检查超时"
+        (directory / "codex.json").write_text(json.dumps({**monitor, "id": "codex"}))
+        internal, external = client.get("/api/targets").json()["event_monitors"]
+        assert internal == codex and external["status"] == "检查超时"
+        assert client.patch("/api/targets/events/demo", json={"enabled": True}).status_code == 404
+        url = "/api/targets/events/codex"
+        assert client.patch(url, json={"enabled": "false"}).status_code == 422
+        assert client.patch(url, json={"enabled": True}).json()["monitor"]["enabled"] is True
+        settings = client.get("/api/settings").json()["user_overrides"]
+        assert settings["event_monitors"] == {"codex": True}
+        assert client.patch(url, json={"enabled": False}).json()["monitor"]["status"] == "已停用"
 
     def test_sources_listed(self, client):
         resp = client.get("/api/targets/sources")

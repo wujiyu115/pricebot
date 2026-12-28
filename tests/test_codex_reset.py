@@ -7,9 +7,12 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 
+from app.core.config.settings import ConfigManager
+from app.core.events.codex_reset import CodexResetSource, resets
+from app.core.monitor.events import EventMonitor
 from app.core.monitor.store import Store
 from app.core.notify import SendResult
-from scripts.codex_reset import NotificationManager, check, resets, run
+from app.core.notify.manager import NotificationManager
 
 NOW = datetime.now(timezone.utc)
 EVENT = {
@@ -25,6 +28,15 @@ EVENT = {
 }
 DONE = {**EVENT, "global": True, "stage": "completed", "completedAt": NOW.isoformat(), "summary": "已重置"}
 NOTIFY = {"bark": {"enabled": True}, "ntfy": {"enabled": True}, "webhook": {"enabled": True}}
+
+
+async def check(client, data, notify):
+    # 每轮重建实例，验证重启和旧脚本状态兼容。
+    config = ConfigManager(data)
+    config.user_config.update(event_monitors={"codex": True}, notify=notify)
+    with closing(Store(data / "pricebot.db")) as store:
+        monitor = EventMonitor(CodexResetSource(), config, store, NotificationManager(lambda: notify))
+        return await monitor.check(client)
 
 
 def test_codex_only():
@@ -127,25 +139,17 @@ async def test_plus_scope_rechecks_old_etag_once(tmp_path, monkeypatch):
     assert json.loads(path.read_text())["sent"][event_id] == {"bark": "completed"}
 
 
-async def test_event_monitor_heartbeat(tmp_path):
+async def test_legacy_state_does_not_resend(tmp_path):
     state = tmp_path / "codex_reset.json"
-    state.write_text(json.dumps({"sent": {}, "etag": "test"}))
-    path = tmp_path / "event_monitors" / "codex.json"
-    status = 304
-    transport = httpx.MockTransport(lambda req: httpx.Response(status))
+    sent = {EVENT["id"]: {"bark": "completed", "ntfy": "announced"}}
+    state.write_text(json.dumps({"started": 1, "sent": sent, "etag": "test", "scopes": ["所有用户"]}))
+    transport = httpx.MockTransport(lambda req: httpx.Response(200, json={"events": [EVENT]}))
     async with httpx.AsyncClient(transport=transport) as client:
-        await run(client, tmp_path, NOTIFY)
-        monitor = json.loads(path.read_text())
-        assert monitor["id"] == "codex" and monitor["name"] == "Codex 总重置及 Plus 重置"
-        assert monitor["status"] == "正常" and monitor["last_check"] >= NOW.timestamp()
-        assert monitor["interval_seconds"] == 300
-        status = 429
-        with pytest.raises(httpx.HTTPStatusError):
-            await run(client, tmp_path, NOTIFY)
-        assert json.loads(path.read_text())["status"] == "检查失败"
-        await run(client, tmp_path, {})
-        assert json.loads(path.read_text())["status"] == "未启用通知渠道"
-        assert json.loads(state.read_text()) == {"sent": {}, "etag": "test"}
+        assert await check(client, tmp_path, NOTIFY) == "正常"
+        with closing(Store(tmp_path / "pricebot.db")) as store:
+            assert not store.list_alerts()
+        assert json.loads(state.read_text())["sent"] == sent
+        assert await check(client, tmp_path, {}) == "未启用通知渠道"
 
 
 async def test_completed_without_forecast_and_partial_retry(tmp_path, monkeypatch):

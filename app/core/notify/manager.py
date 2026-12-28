@@ -42,7 +42,8 @@ class NotificationManager:
                 result = SendResult(name, False, f"unexpected error: {exc}")
             results.append(result)
             log = logger.info if result.ok else logger.warning
-            log(f"notify[{name}] {'ok' if result.ok else 'failed'}: {result.detail}")
+            # 渠道返回的 detail 可能包含设备 Key 或 ntfy 主题。
+            log(f"notify[{name}] {'ok' if result.ok else 'failed'}")
 
         return results
 

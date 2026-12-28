@@ -24,7 +24,8 @@ export interface EventMonitor {
     name: string
     source: string
     interval_seconds: number
-    last_check: number
+    last_check: number | null
+    enabled?: boolean
     status: string
 }
 
